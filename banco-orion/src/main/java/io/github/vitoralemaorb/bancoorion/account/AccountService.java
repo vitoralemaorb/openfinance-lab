@@ -20,4 +20,5 @@ public class AccountService {
                 .orElseThrow(() -> new AccountNotFoundException(accountId));
         return AccountResponse.from(account);
     }
+
 }
