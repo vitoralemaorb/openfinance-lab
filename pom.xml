@@ -22,6 +22,7 @@
     <properties>
         <java.version>25</java.version>
         <jacoco.version>0.8.15</jacoco.version>
+        <spring.doc.version>3.2.1</spring.doc.version>
     </properties>
 
     <modules>
