@@ -1,6 +1,7 @@
 package io.github.vitoralemaorb.bancoorion.account;
 
 import io.github.vitoralemaorb.bancoorion.transaction.TransactionResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import org.springframework.data.domain.PageRequest;
@@ -18,6 +19,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
+@Tag(name = "Contas", description = "Contas, saldo e extrato do cliente")
 @RestController
 @RequestMapping("/open-banking/accounts/v1/accounts")
 public class AccountController {
