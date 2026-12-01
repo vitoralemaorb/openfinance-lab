@@ -1,6 +1,7 @@
 package io.github.vitoralemaorb.bancoorion.account;
 
 import io.github.vitoralemaorb.bancoorion.transaction.TransactionResponse;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -29,16 +30,21 @@ public class AccountController {
         this.accountService = accountService;
     }
 
+    @Operation(summary = "Consulta os dados cadastrais de uma conta")
     @GetMapping("/{accountId}")
     public AccountResponse findById(@PathVariable UUID accountId) {
         return accountService.findById(accountId);
     }
 
+    @Operation(summary = "Consulta o saldo disponível de uma conta")
     @GetMapping("/{accountId}/balances")
     public BalanceResponse findBalance(@PathVariable UUID accountId) {
         return accountService.findBalance(accountId);
     }
 
+    @Operation(summary = "Consulta o extrato de uma conta por período",
+    description = "As datas são dais no horário de Brasília, incluindo o inicio e o fim. "
+    + "O resultado é paginado, da transação mais recente para a mais antiga.")
     @GetMapping("/{accountId}/transactions")
     public PagedModel<TransactionResponse> findTransactions(
             @PathVariable UUID accountId,
@@ -52,6 +58,8 @@ public class AccountController {
     }
 
     // PROVISÓRIO: na Etapa C, o cliente virá do token (claim do JWT), e não de um cabeçalho.
+    @Operation(summary = "Lista as contas do cliente",
+    description = "Provisório: o cliente é informado pelo cabeçalho X-Customer-Id. No futuro, ele virá do token de acesso.")
     @GetMapping
     public List<AccountResponse> findByCustomer(@RequestHeader("X-Customer-Id") UUID customerId) {
         return accountService.findByCustomer(customerId);
