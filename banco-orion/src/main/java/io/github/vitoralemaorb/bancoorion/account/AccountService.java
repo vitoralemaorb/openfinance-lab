@@ -16,9 +16,16 @@ public class AccountService {
 
     @Transactional(readOnly = true)
     public AccountResponse findById(UUID accountId) {
-        Account account = accountRepository.findById(accountId)
-                .orElseThrow(() -> new AccountNotFoundException(accountId));
-        return AccountResponse.from(account);
+        return AccountResponse.from(findAccount(accountId));
     }
 
+    @Transactional(readOnly = true)
+    public BalanceResponse findBalance(UUID accountId) {
+        return BalanceResponse.from(findAccount(accountId));
+    }
+
+    private Account findAccount(UUID accountId) {
+        return accountRepository.findById(accountId)
+                .orElseThrow(() -> new AccountNotFoundException(accountId));
+    }
 }
