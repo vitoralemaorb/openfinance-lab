@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -52,6 +53,13 @@ public class AccountService {
         return transactionRepository
                 .findByAccountIdAndBookedAtBetween(account.getId(), from, to, pageable)
                 .map(TransactionResponse::from);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AccountResponse> findByCustomer(UUID customerId) {
+        return accountRepository.findByCustomerId(customerId).stream()
+                .map(AccountResponse::from)
+                .toList();
     }
 
     private Account findAccount(UUID accountId) {
