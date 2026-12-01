@@ -9,11 +9,13 @@ import org.springframework.data.web.PagedModel;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -45,5 +47,11 @@ public class AccountController {
 
         PageRequest pageRequest = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "bookedAt"));
         return new PagedModel<>(accountService.findTransactions(accountId, fromDate, toDate, pageRequest));
+    }
+
+    // PROVISÓRIO: na Etapa C, o cliente virá do token (claim do JWT), e não de um cabeçalho.
+    @GetMapping
+    public List<AccountResponse> findByCustomer(@RequestHeader("X-Customer-Id") UUID customerId) {
+        return accountService.findByCustomer(customerId);
     }
 }
