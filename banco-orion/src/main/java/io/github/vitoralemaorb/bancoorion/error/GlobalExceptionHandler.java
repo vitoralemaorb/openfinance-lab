@@ -1,6 +1,7 @@
 package io.github.vitoralemaorb.bancoorion.error;
 
 import io.github.vitoralemaorb.bancoorion.account.AccountNotFoundException;
+import io.github.vitoralemaorb.bancoorion.transaction.InvalidPeriodException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -30,6 +31,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 HttpStatus.INTERNAL_SERVER_ERROR,
                 "Ocorreu um erro inesperado. Tente novamente mais tarde.");
         problem.setTitle("Erro interno");
+        return problem;
+    }
+
+    @ExceptionHandler(InvalidPeriodException.class)
+    public ProblemDetail handleInvalidPeriod(InvalidPeriodException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST,
+                ex.getMessage());
+        problem.setTitle("Período inválido");
         return problem;
     }
 

@@ -1,10 +1,19 @@
 package io.github.vitoralemaorb.bancoorion.account;
 
+import io.github.vitoralemaorb.bancoorion.transaction.TransactionResponse;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PagedModel;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
 import java.util.UUID;
 
 @RestController
@@ -24,5 +33,17 @@ public class AccountController {
     @GetMapping("/{accountId}/balances")
     public BalanceResponse findBalance(@PathVariable UUID accountId) {
         return accountService.findBalance(accountId);
+    }
+
+    @GetMapping("/{accountId}/transactions")
+    public PagedModel<TransactionResponse> findTransactions(
+            @PathVariable UUID accountId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+
+        PageRequest pageRequest = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "bookedAt"));
+        return new PagedModel<>(accountService.findTransactions(accountId, fromDate, toDate, pageRequest));
     }
 }

@@ -1,17 +1,30 @@
 package io.github.vitoralemaorb.bancoorion.account;
 
+import io.github.vitoralemaorb.bancoorion.transaction.AccountTransactionRepository;
+import io.github.vitoralemaorb.bancoorion.transaction.InvalidPeriodException;
+import io.github.vitoralemaorb.bancoorion.transaction.TransactionResponse;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.UUID;
 
 @Service
 public class AccountService {
 
-    private final AccountRepository accountRepository;
+    private static final ZoneId BANK_ZONE = ZoneId.of("America/Sao_Paulo");
 
-    public AccountService(AccountRepository accountRepository) {
+    private final AccountRepository accountRepository;
+    private final AccountTransactionRepository transactionRepository;
+
+    public AccountService(AccountRepository accountRepository, AccountTransactionRepository transactionRepository) {
         this.accountRepository = accountRepository;
+        this.transactionRepository = transactionRepository;
     }
 
     @Transactional(readOnly = true)
@@ -22,6 +35,23 @@ public class AccountService {
     @Transactional(readOnly = true)
     public BalanceResponse findBalance(UUID accountId) {
         return BalanceResponse.from(findAccount(accountId));
+    }
+
+    @Transactional(readOnly = true)
+    public Page<TransactionResponse> findTransactions(UUID accountId, LocalDate fromDate,
+                                                      LocalDate toDate, Pageable pageable) {
+        if (fromDate.isAfter(toDate)) {
+            throw new InvalidPeriodException(fromDate, toDate);
+        }
+
+        Account account = findAccount(accountId);
+
+        Instant from = fromDate.atStartOfDay(BANK_ZONE).toInstant();
+        Instant to = toDate.atTime(LocalTime.MAX).atZone(BANK_ZONE).toInstant();
+
+        return transactionRepository
+                .findByAccountIdAndBookedAtBetween(account.getId(), from, to, pageable)
+                .map(TransactionResponse::from);
     }
 
     private Account findAccount(UUID accountId) {
