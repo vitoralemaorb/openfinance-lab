@@ -20,4 +20,9 @@ public class AccountController {
     public AccountResponse findById(@PathVariable UUID accountId) {
         return accountService.findById(accountId);
     }
+
+    @GetMapping("/{accountId}/balances")
+    public BalanceResponse findBalance(@PathVariable UUID accountId) {
+        return accountService.findBalance(accountId);
+    }
 }
