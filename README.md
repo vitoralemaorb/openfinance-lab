@@ -57,7 +57,7 @@ Com o serviço no ar:
 
 Na primeira subida, o Flyway cria as tabelas e insere os dados fictícios (3 clientes, 5 contas e 186 transações).
 
-Os testes sobem a aplicação inteira e se conectam ao banco, então o container precisa estar `healthy` antes do `verify`.
+Os testes usam o Testcontainers: cada execução sobe um PostgreSQL próprio, num container descartável. Basta o Docker estar rodando; o `docker compose up` não é necessário para o `verify`.
 
 Para desligar o banco: `docker compose down` (os dados ficam guardados no volume). Para apagar também os dados: `docker compose down -v`.
 
