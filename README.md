@@ -1,3 +1,39 @@
+# openfinance-lab
+
+Ecossistema de **Open Finance simulado**, construído com Java e Spring Boot: dois bancos fictícios, um servidor de autorização que controla o consentimento do cliente, um agregador financeiro e um assistente de IA que **só acessa dados com consentimento válido e sob auditoria**.
+
+> Projeto de estudo e portfólio. Os bancos, clientes e valores são fictícios, e a infraestrutura regulatória do Open Finance real (FAPI, mTLS, diretório) é simplificada.
+
+![Java](https://img.shields.io/badge/Java-25-ea5b0c?style=flat-square&logo=openjdk&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1-4A2564?style=flat-square&logo=springboot&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4A2564?style=flat-square&logo=postgresql&logoColor=white)
+![Status](https://img.shields.io/badge/status-Fase%201%20em%20andamento-ea5b0c?style=flat-square)
+
+## Arquitetura
+
+```mermaid
+flowchart LR
+    A([Agente de IA]) -->|MCP| G[ai-gateway]
+    G -.->|checa consentimento| AS[auth-server]
+    G -->|REST| H[finance-hub]
+    H -->|OAuth 2.1| O[(banco-orion)]
+    H -->|OAuth 2.1| V[(banco-vega)]
+
+    classDef roxo fill:#4A2564,stroke:#EA5B0C,stroke-width:2px,color:#fff
+    classDef laranja fill:#EA5B0C,stroke:#4A2564,stroke-width:2px,color:#fff
+    class A,O,V laranja
+    class G,AS,H roxo
+```
+
+| Serviço | Papel | Status |
+| --- | --- | --- |
+| `banco-orion` | Banco fictício: contas, saldos e transações | Em construção |
+| `banco-vega` | Segundo banco fictício | Planejado |
+| `auth-server` | OAuth 2.1, login e consentimento | Planejado |
+| `finance-hub` | Agrega os dados dos dois bancos | Planejado |
+| `ai-gateway` | Governança dos agentes de IA: consentimento, limites e auditoria | Planejado |
+| `finance-assistant` | Assistente financeiro com Spring AI | Planejado |
+
 ## Como rodar
 
 **Pré-requisitos:** Java 25, Git e Docker. O Maven não precisa ser instalado: o projeto usa o Maven Wrapper (`mvnw`).
@@ -14,13 +50,68 @@ docker compose ps        # aguarde o status "healthy"
 java -jar banco-orion/target/banco-orion-0.1.0-SNAPSHOT.jar  # sobe o banco-orion
 ```
 
-Com o serviço no ar, `http://localhost:8080/actuator/health` deve responder `{"status":"UP"}`.
+Com o serviço no ar:
+
+- `http://localhost:8080/swagger-ui.html`: documentação da API, com testes pelo navegador
+- `http://localhost:8080/actuator/health`: deve responder `{"status":"UP"}`
+
+Na primeira subida, o Flyway cria as tabelas e insere os dados fictícios (3 clientes, 5 contas e 186 transações).
 
 Os testes sobem a aplicação inteira e se conectam ao banco, então o container precisa estar `healthy` antes do `verify`.
 
 Para desligar o banco: `docker compose down` (os dados ficam guardados no volume). Para apagar também os dados: `docker compose down -v`.
 
 No Windows, sem Git Bash, use `mvnw.cmd verify`.
+
+## API do banco-orion
+
+Inspirada nas APIs de Contas do Open Finance Brasil. Todos os erros seguem o formato ProblemDetail (RFC 9457).
+
+| Método e rota | O que retorna |
+| --- | --- |
+| `GET /open-banking/accounts/v1/accounts` | Contas do cliente |
+| `GET /open-banking/accounts/v1/accounts/{accountId}` | Dados cadastrais de uma conta |
+| `GET /open-banking/accounts/v1/accounts/{accountId}/balances` | Saldo disponível |
+| `GET /open-banking/accounts/v1/accounts/{accountId}/transactions?fromDate=&toDate=` | Extrato paginado por período |
+
+> Provisório: até a chegada do OAuth 2.1, o cliente é informado pelo cabeçalho `X-Customer-Id`.
+
+## Modelo de dados
+
+```mermaid
+erDiagram
+    customer ||--o{ account : "possui"
+    account ||--o{ account_transaction : "registra"
+
+    customer {
+        uuid id PK
+        varchar cpf UK
+        varchar name
+        varchar email
+        timestamptz created_at
+    }
+    account {
+        uuid id PK
+        uuid customer_id FK
+        varchar branch
+        varchar number
+        varchar type "CHECKING ou SAVINGS"
+        numeric balance "nunca negativo"
+        varchar currency
+        timestamptz created_at
+    }
+    account_transaction {
+        uuid id PK
+        uuid account_id FK
+        varchar type "CREDIT ou DEBIT"
+        numeric amount "sempre positivo"
+        varchar category
+        varchar description
+        timestamptz booked_at
+    }
+```
+
+Um cliente tem várias contas, e uma conta tem várias transações. O valor da transação é sempre positivo: quem diz se o dinheiro entrou ou saiu é o `type`. As tabelas são criadas pelas migrações do Flyway, em `banco-orion/src/main/resources/db/migration`.
 
 ## Estrutura
 
@@ -32,7 +123,28 @@ openfinance-lab/
 ├── .env.example         ← modelo das variáveis de ambiente
 ├── banco-orion/         ← primeiro serviço
 ├── docs/                ← documentação do projeto
+│   └── adr/             ← registros das decisões de arquitetura
 └── .github/             ← template de Pull Request
 ```
 
 Cada serviço é um módulo Maven que herda do `pom.xml` da raiz, que por sua vez herda do `spring-boot-starter-parent`. As credenciais ficam no `.env`, que nunca vai para o Git.
+
+## Roadmap
+
+- [x] **Fase 0 · Fundações**: monorepo Maven, Docker Compose, PostgreSQL, Flyway e fluxo de PRs
+- [ ] **Fase 1 · Bancos e consentimento**: APIs bancárias e OAuth 2.1 com consentimento *(em andamento)*
+- [ ] **Fase 2 · Sistema distribuído**: agregador, eventos com Kafka, observabilidade e CI
+- [ ] **Fase 3 · IA governada**: assistente com Spring AI e MCP, limites e auditoria
+- [ ] **Fase 4 · Cloud**: deploy e demo pública
+
+## Documentação
+
+- [`docs/VERSIONAMENTO.md`](docs/VERSIONAMENTO.md): fluxo de trabalho (branches, commits e Pull Requests), versionamento, convenções do banco e regra de idioma
+- Decisões de arquitetura:
+  - [ADR-0001: Monorepo com Maven multi-módulo](docs/adr/0001-monorepo-maven-multi-modulo.md)
+  - [ADR-0002: O Flyway cria as tabelas; o Hibernate só valida](docs/adr/0002-flyway-cria-as-tabelas.md)
+  - [ADR-0003: Valores monetários como número no JSON](docs/adr/0003-valores-monetarios-no-json.md)
+
+## Autor
+
+**Vítor Hugo** · [LinkedIn](https://www.linkedin.com/in/vitoralemao) · [GitHub](https://github.com/vitoralemaorb)
