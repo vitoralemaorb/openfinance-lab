@@ -188,3 +188,19 @@ CREATE TABLE account (
     CONSTRAINT fk_account_customer FOREIGN KEY (customer_id) REFERENCES customer (id)
 );
 ```
+
+## 5. Idioma
+
+| Em inglês | Em português |
+| --- | --- |
+| Código: pacotes, classes, métodos e variáveis | Documentação: README, este arquivo e os ADRs |
+| Banco: tabelas, colunas e restrições | Comentários no código e no SQL |
+| Valores de enum (`CHECKING`, `CREDIT`) | Commits e Pull Requests |
+| Contrato da API: rotas e campos do JSON | Descrição das migrações (`V1__cria_tabela_customer.sql`) |
+| | Textos para quem usa a API: mensagens de erro e descrições do Swagger |
+
+- **Código em inglês:** a linguagem e os frameworks já são em inglês
+  (`public`, `@GetMapping`, `findById`), e o código pode ser lido por
+  qualquer time.
+- **Documentação em português:** o projeto também é material de estudo,
+  e o tema é o Open Finance Brasil.
