@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @DataJpaTest
 @Import(TestcontainersConfiguration.class)
-public class AccountTransactionRepositoryTest {
+class AccountTransactionRepositoryTest {
 
     private static final UUID ANA_CHECKING = UUID.fromString("20000000-0000-0000-0000-000000000001");
 

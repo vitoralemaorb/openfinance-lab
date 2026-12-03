@@ -1,11 +1,11 @@
 package io.github.vitoralemaorb.bancoorion.account;
 
+import io.github.vitoralemaorb.bancoorion.TestcontainersConfiguration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
-import io.github.vitoralemaorb.bancoorion.TestcontainersConfiguration;
 
 import java.util.List;
 import java.util.UUID;
