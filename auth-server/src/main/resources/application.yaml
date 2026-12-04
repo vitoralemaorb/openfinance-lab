@@ -1,0 +1,40 @@
+server:
+  port: 9000
+
+spring:
+  application:
+    name: auth-server
+
+  # Importa o .env da raiz do projeto em desenvolvimento local.
+  config:
+    import:
+      - "optional:file:.env[.properties]"
+      - "optional:file:../.env[.properties]"
+
+  security:
+    # PROVISÓRIO: usuária em memória, até o passo 3 (banco + BCrypt).
+    user:
+      name: ana
+      password: "{noop}${AUTH_DEMO_USER_PASSWORD}"
+
+    oauth2:
+      authorizationserver:
+        client:
+          finance-hub:
+            registration:
+              client-id: finance-hub
+              client-secret: "{noop}${FINANCE_HUB_CLIENT_SECRET}"
+              client-authentication-methods:
+                - client_secret_basic
+              authorization-grant-types:
+                - authorization_code
+                - refresh_token
+              redirect-uris:
+                - http://127.0.0.1:8090/authorized
+              scopes:
+                - openid
+                - accounts
+                - balances
+                - transactions
+            require-authorization-consent: true
+            require-proof-key: true

@@ -27,6 +27,7 @@
 
     <modules>
         <module>banco-orion</module>
+        <module>auth-server</module>
     </modules>
 
     <build>
