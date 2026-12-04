@@ -29,7 +29,7 @@ flowchart LR
 | --- | --- | --- |
 | `banco-orion` | Banco fictício: contas, saldos e transações | Em construção |
 | `banco-vega` | Segundo banco fictício | Planejado |
-| `auth-server` | OAuth 2.1, login e consentimento | Planejado |
+| `auth-server` | OAuth 2.1, login e consentimento | Em construção |
 | `finance-hub` | Agrega os dados dos dois bancos | Planejado |
 | `ai-gateway` | Governança dos agentes de IA: consentimento, limites e auditoria | Planejado |
 | `finance-assistant` | Assistente financeiro com Spring AI | Planejado |
@@ -42,18 +42,21 @@ flowchart LR
 git clone https://github.com/vitoralemaorb/openfinance-lab.git
 cd openfinance-lab
 
-cp .env.example .env     # cria o arquivo de variáveis (defina uma senha)
+cp .env.example .env     # cria o arquivo de variáveis (defina as senhas)
 docker compose up -d     # sobe o PostgreSQL do banco-orion
 docker compose ps        # aguarde o status "healthy"
 
 ./mvnw verify                                                # compila e roda os testes
-java -jar banco-orion/target/banco-orion-0.1.0-SNAPSHOT.jar  # sobe o banco-orion
+java -jar banco-orion/target/banco-orion-0.1.0-SNAPSHOT.jar  # sobe o banco-orion (porta 8080)
+java -jar auth-server/target/auth-server-0.1.0-SNAPSHOT.jar  # em outro terminal: sobe o auth-server (porta 9000)
 ```
 
-Com o serviço no ar:
+Com os serviços no ar:
 
-- `http://localhost:8080/swagger-ui.html`: documentação da API, com testes pelo navegador
+- `http://localhost:8080/swagger-ui.html`: documentação da API do banco-orion, com testes pelo navegador
 - `http://localhost:8080/actuator/health`: deve responder `{"status":"UP"}`
+- `http://localhost:9000/.well-known/openid-configuration`: endpoints anunciados pelo auth-server
+- `http://localhost:9000/login`: login da usuária fictícia `ana`, com a senha definida no `.env`
 
 Na primeira subida, o Flyway cria as tabelas e insere os dados fictícios (3 clientes, 5 contas e 186 transações).
 
@@ -121,7 +124,8 @@ openfinance-lab/
 ├── mvnw, .mvn/          ← Maven Wrapper
 ├── docker-compose.yaml  ← infraestrutura local (PostgreSQL)
 ├── .env.example         ← modelo das variáveis de ambiente
-├── banco-orion/         ← primeiro serviço
+├── banco-orion/         ← primeiro banco fictício
+├── auth-server/         ← servidor de autorização OAuth 2.1
 ├── docs/                ← documentação do projeto
 │   └── adr/             ← registros das decisões de arquitetura
 └── .github/             ← template de Pull Request
