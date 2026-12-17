@@ -43,13 +43,15 @@ git clone https://github.com/vitoralemaorb/openfinance-lab.git
 cd openfinance-lab
 
 cp .env.example .env     # cria o arquivo de variáveis (defina as senhas)
-docker compose up -d     # sobe o PostgreSQL do banco-orion
-docker compose ps        # aguarde o status "healthy"
+docker compose up -d     # sobe os PostgreSQL do banco-orion e do auth-server
+docker compose ps        # aguarde os dois com o status "healthy"
 
 ./mvnw verify                                                # compila e roda os testes
 java -jar banco-orion/target/banco-orion-0.1.0-SNAPSHOT.jar  # sobe o banco-orion (porta 8080)
 java -jar auth-server/target/auth-server-0.1.0-SNAPSHOT.jar  # em outro terminal: sobe o auth-server (porta 9000)
 ```
+
+Cada serviço tem o seu próprio PostgreSQL: o do banco-orion na porta 5432 e o do auth-server na 5433. Se um banco cair, o outro continua no ar.
 
 Com os serviços no ar:
 
@@ -58,11 +60,11 @@ Com os serviços no ar:
 - `http://localhost:9000/.well-known/openid-configuration`: endpoints anunciados pelo auth-server
 - `http://localhost:9000/login`: login da usuária fictícia `ana`, com a senha definida no `.env`
 
-Na primeira subida, o Flyway cria as tabelas e insere os dados fictícios (3 clientes, 5 contas e 186 transações).
+Na primeira subida, o Flyway cria as tabelas de cada serviço. No banco-orion, ele insere os dados fictícios (3 clientes, 5 contas e 186 transações). No auth-server, a usuária `ana` é criada no banco, com a senha do `.env` guardada em hash BCrypt.
 
 Os testes usam o Testcontainers: cada execução sobe um PostgreSQL próprio, num container descartável. Basta o Docker estar rodando; o `docker compose up` não é necessário para o `verify`.
 
-Para desligar o banco: `docker compose down` (os dados ficam guardados no volume). Para apagar também os dados: `docker compose down -v`.
+Para desligar os bancos: `docker compose down` (os dados ficam guardados nos volumes). Para apagar também os dados dos dois bancos: `docker compose down -v`.
 
 No Windows, sem Git Bash, use `mvnw.cmd verify`.
 
@@ -80,6 +82,8 @@ Inspirada nas APIs de Contas do Open Finance Brasil. Todos os erros seguem o for
 > Provisório: até a chegada do OAuth 2.1, o cliente é informado pelo cabeçalho `X-Customer-Id`.
 
 ## Modelo de dados
+
+### banco-orion
 
 ```mermaid
 erDiagram
@@ -116,13 +120,28 @@ erDiagram
 
 Um cliente tem várias contas, e uma conta tem várias transações. O valor da transação é sempre positivo: quem diz se o dinheiro entrou ou saiu é o `type`. As tabelas são criadas pelas migrações do Flyway, em `banco-orion/src/main/resources/db/migration`.
 
+### auth-server
+
+```mermaid
+erDiagram
+    app_user {
+        uuid id PK
+        varchar username UK
+        varchar password_hash "hash BCrypt, nunca a senha"
+        boolean enabled "false bloqueia o login"
+        timestamptz created_at
+    }
+```
+
+A senha nunca é guardada: só o hash BCrypt, com o prefixo `{bcrypt}`. No login, o Spring Security calcula o hash da senha digitada e compara com o guardado. Um usuário com `enabled` falso continua no banco, mas não consegue entrar.
+
 ## Estrutura
 
 ```
 openfinance-lab/
 ├── pom.xml              ← POM pai: Spring Boot, Java e versão do projeto
 ├── mvnw, .mvn/          ← Maven Wrapper
-├── docker-compose.yaml  ← infraestrutura local (PostgreSQL)
+├── docker-compose.yaml  ← infraestrutura local (um PostgreSQL por serviço)
 ├── .env.example         ← modelo das variáveis de ambiente
 ├── banco-orion/         ← primeiro banco fictício
 ├── auth-server/         ← servidor de autorização OAuth 2.1
