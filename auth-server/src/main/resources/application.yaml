@@ -11,6 +11,16 @@ spring:
       - "optional:file:.env[.properties]"
       - "optional:file:../.env[.properties]"
 
+  datasource:
+    url: jdbc:postgresql://localhost:5433/auth_server
+    username: ${AUTH_DB_USER}
+    password: ${AUTH_DB_PASSWORD}
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+
   security:
     # PROVISÓRIO: usuária em memória, até o passo 3 (banco + BCrypt).
     user:
