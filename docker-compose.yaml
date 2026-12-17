@@ -19,5 +19,24 @@ services:
       retries: 5
     restart: unless-stopped
 
+  postgres-auth:
+    image: postgres:18
+    container_name: postgres-auth
+    environment:
+      POSTGRES_DB: auth_server
+      POSTGRES_USER: ${AUTH_DB_USER}
+      POSTGRES_PASSWORD: ${AUTH_DB_PASSWORD}
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres-auth-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${AUTH_DB_USER} -d auth_server"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
 volumes:
   postgres-orion-data:
+  postgres-auth-data:
