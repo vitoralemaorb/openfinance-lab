@@ -11,22 +11,19 @@ spring:
       - "optional:file:.env[.properties]"
       - "optional:file:../.env[.properties]"
 
+  # Conexão com o PostgreSQL do auth-server (docker-compose.yaml)
   datasource:
     url: jdbc:postgresql://localhost:5433/auth_server
     username: ${AUTH_DB_USER}
     password: ${AUTH_DB_PASSWORD}
 
+  # O Flyway cria e altera as tabelas; o Hibernate só valida.
   jpa:
     hibernate:
       ddl-auto: validate
     open-in-view: false
 
   security:
-    # PROVISÓRIO: usuária em memória, até o passo 3 (banco + BCrypt).
-    user:
-      name: ana
-      password: "{noop}${AUTH_DEMO_USER_PASSWORD}"
-
     oauth2:
       authorizationserver:
         client:
@@ -48,3 +45,9 @@ spring:
                 - transactions
             require-authorization-consent: true
             require-proof-key: true
+
+# Usuário de demonstração, criado no banco na primeira subida (DemoUserInitializer)
+auth:
+  demo-user:
+    username: ana
+    password: ${AUTH_DEMO_USER_PASSWORD}
