@@ -20,3 +20,11 @@ spring:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+
+  # O banco-orion confia nos tokens emitidos pelo auth-server.
+  # Ele lê as chaves públicas em /oauth2/jwks e confere cada token sozinho.
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:9000
