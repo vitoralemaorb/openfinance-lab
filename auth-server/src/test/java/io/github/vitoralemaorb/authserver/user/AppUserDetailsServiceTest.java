@@ -28,7 +28,7 @@ class AppUserDetailsServiceTest {
     @DisplayName("Carrega o usuário ativo com o hash da senha")
     void loadsAnActiveUser() {
         given(appUserRepository.findByUsername("ana"))
-                .willReturn(Optional.of(new AppUser("ana", "{bcrypt}hash")));
+                .willReturn(Optional.of(new AppUser("ana", "{bcrypt}hash", "52998224725")));
 
         UserDetails user = appUserDetailsService.loadUserByUsername("ana");
 
@@ -40,7 +40,7 @@ class AppUserDetailsServiceTest {
     @Test
     @DisplayName("Marca como desativado o usuário bloqueado")
     void marksABlockedUserAsDisabled() {
-        AppUser blockedUser = new AppUser("ana", "{bcrypt}hash");
+        AppUser blockedUser = new AppUser("ana", "{bcrypt}hash", "52998224725");
         blockedUser.disable();
         given(appUserRepository.findByUsername("ana")).willReturn(Optional.of(blockedUser));
 

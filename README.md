@@ -128,12 +128,13 @@ erDiagram
         uuid id PK
         varchar username UK
         varchar password_hash "hash BCrypt, nunca a senha"
+        varchar cpf UK "11 dígitos, a ponte com os bancos"
         boolean enabled "false bloqueia o login"
         timestamptz created_at
     }
 ```
 
-A senha nunca é guardada: só o hash BCrypt, com o prefixo `{bcrypt}`. No login, o Spring Security calcula o hash da senha digitada e compara com o guardado. Um usuário com `enabled` falso continua no banco, mas não consegue entrar.
+A senha nunca é guardada: só o hash BCrypt, com o prefixo `{bcrypt}`. No login, o Spring Security calcula o hash da senha digitada e compara com o guardado. Um usuário com `enabled` falso continua no banco, mas não consegue entrar. O `cpf` identifica a pessoa nos bancos: o auth-server o coloca no access token, e é por ele que o banco acha a cliente.
 
 ## Estrutura
 
