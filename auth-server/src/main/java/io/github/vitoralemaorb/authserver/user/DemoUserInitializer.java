@@ -17,15 +17,18 @@ public class DemoUserInitializer implements ApplicationRunner {
     private final PasswordEncoder passwordEncoder;
     private final String username;
     private final String password;
+    private final String cpf;
 
     public DemoUserInitializer(AppUserRepository appUserRepository,
                                PasswordEncoder passwordEncoder,
                                @Value("${auth.demo-user.username}") String username,
-                               @Value("${auth.demo-user.password}") String password) {
+                               @Value("${auth.demo-user.password}") String password,
+                               @Value("${auth.demo-user.cpf}") String cpf) {
         this.appUserRepository = appUserRepository;
         this.passwordEncoder = passwordEncoder;
         this.username = username;
         this.password = password;
+        this.cpf = cpf;
     }
 
     @Override
@@ -34,7 +37,7 @@ public class DemoUserInitializer implements ApplicationRunner {
             return;
         }
 
-        appUserRepository.save(new AppUser(username, passwordEncoder.encode(password)));
+        appUserRepository.save(new AppUser(username, passwordEncoder.encode(password), cpf));
         log.info("Usuário de demonstração criado: {}", username);
     }
 

@@ -29,13 +29,14 @@ class DemoUserInitializerTest {
     private DemoUserInitializer demoUserInitializer;
 
     @Test
-    @DisplayName("Cria o usuário de demonstração com a senha em BCrypt")
+    @DisplayName("Cria o usuário de demonstração com a senha em BCrypt e o CPF")
     void createsTheDemoUserWithABcryptHash() {
         AppUser ana = appUserRepository.findByUsername("ana").orElseThrow();
 
         assertThat(ana.getPasswordHash()).startsWith("{bcrypt}");
         assertThat(passwordEncoder.matches("authpassword", ana.getPasswordHash())).isTrue();
         assertThat(ana.isEnabled()).isTrue();
+        assertThat(ana.getCpf()).isEqualTo("52998224725");
     }
 
     @Test

@@ -21,6 +21,7 @@ public class AppUser {
 
     private String username;
     private String passwordHash;
+    private String cpf;
     private boolean enabled;
 
     @CreationTimestamp
@@ -30,9 +31,10 @@ public class AppUser {
     protected AppUser() {
     }
 
-    public AppUser(String username, String passwordHash) {
+    public AppUser(String username, String passwordHash, String cpf) {
         this.username = username;
         this.passwordHash = passwordHash;
+        this.cpf = cpf;
         this.enabled = true;
     }
 
@@ -50,6 +52,10 @@ public class AppUser {
 
     public String getPasswordHash() {
         return passwordHash;
+    }
+
+    public String getCpf() {
+        return cpf;
     }
 
     public boolean isEnabled() {
