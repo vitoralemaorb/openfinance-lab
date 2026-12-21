@@ -8,11 +8,14 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -23,7 +26,10 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 @Import(SecurityConfig.class)
 class AccountControllerTest {
 
+    private static final String ANA_CPF = "52998224725";
     private static final UUID ANA_CHECKING = UUID.fromString("20000000-0000-0000-0000-000000000001");
+    private static final UUID BRUNO_CHECKING = UUID.fromString("20000000-0000-0000-0000-000000000003");
+    private static final String ACCOUNTS_URL = "/open-banking/accounts/v1/accounts";
     private static final String ACCOUNT_URL = "/open-banking/accounts/v1/accounts/{accountId}";
     private static final String BALANCES_URL = ACCOUNT_URL + "/balances";
     private static final String TRANSACTIONS_URL = ACCOUNT_URL + "/transactions";
@@ -32,7 +38,6 @@ class AccountControllerTest {
     private static final SimpleGrantedAuthority ACCOUNTS = new SimpleGrantedAuthority("SCOPE_accounts");
     private static final SimpleGrantedAuthority BALANCES = new SimpleGrantedAuthority("SCOPE_balances");
     private static final SimpleGrantedAuthority TRANSACTIONS = new SimpleGrantedAuthority("SCOPE_transactions");
-
 
     @Autowired
     private MockMvcTester mvc;
@@ -43,10 +48,10 @@ class AccountControllerTest {
     @Test
     @DisplayName("Devolve os dados da conta com status 200")
     void returnsTheAccount() {
-        given(accountService.findById(ANA_CHECKING))
+        given(accountService.findById(ANA_CHECKING, ANA_CPF))
                 .willReturn(new AccountResponse(ANA_CHECKING, "0001", "10001-1", AccountType.CHECKING, "BRL"));
 
-        assertThat(mvc.get().uri(ACCOUNT_URL, ANA_CHECKING).with(jwt().authorities(ACCOUNTS)))
+        assertThat(mvc.get().uri(ACCOUNT_URL, ANA_CHECKING).with(anaToken(ACCOUNTS)))
                 .hasStatusOk()
                 .bodyJson()
                 .extractingPath("$.number").isEqualTo("10001-1");
@@ -55,10 +60,10 @@ class AccountControllerTest {
     @Test
     @DisplayName("Responde 404 em ProblemDetail quando a conta não existe")
     void returnsNotFoundWhenTheAccountDoesNotExist() {
-        given(accountService.findById(ANA_CHECKING))
+        given(accountService.findById(ANA_CHECKING, ANA_CPF))
                 .willThrow(new AccountNotFoundException(ANA_CHECKING));
 
-        assertThat(mvc.get().uri(ACCOUNT_URL, ANA_CHECKING).with(jwt().authorities(ACCOUNTS)))
+        assertThat(mvc.get().uri(ACCOUNT_URL, ANA_CHECKING).with(anaToken(ACCOUNTS)))
                 .hasStatus(HttpStatus.NOT_FOUND)
                 .hasContentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .bodyJson()
@@ -68,7 +73,7 @@ class AccountControllerTest {
     @Test
     @DisplayName("Responde 400 em ProblemDetail quando o id não é um UUID")
     void returnsBadRequestWhenTheIdIsNotAUuid() {
-        assertThat(mvc.get().uri(ACCOUNT_URL, "abc").with(jwt().authorities(ACCOUNTS)))
+        assertThat(mvc.get().uri(ACCOUNT_URL, "abc").with(anaToken(ACCOUNTS)))
                 .hasStatus(HttpStatus.BAD_REQUEST)
                 .hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
     }
@@ -83,17 +88,17 @@ class AccountControllerTest {
     @Test
     @DisplayName("Responde 403 nos dados da conta quando o token não tem o escopo accounts")
     void returnsForbiddenForTheAccountWithoutTheAccountsScope() {
-        assertThat(mvc.get().uri(ACCOUNT_URL, ANA_CHECKING).with(jwt().authorities(BALANCES)))
+        assertThat(mvc.get().uri(ACCOUNT_URL, ANA_CHECKING).with(anaToken(BALANCES)))
                 .hasStatus(HttpStatus.FORBIDDEN);
     }
 
     @Test
     @DisplayName("Devolve o saldo com status 200 quando o token tem o escopo balances")
     void returnsTheBalanceWithTheBalancesScope() {
-        given(accountService.findBalance(ANA_CHECKING))
+        given(accountService.findBalance(ANA_CHECKING, ANA_CPF))
                 .willReturn(new BalanceResponse(ANA_CHECKING, new BigDecimal("1500.00"), "BRL"));
 
-        assertThat(mvc.get().uri(BALANCES_URL, ANA_CHECKING).with(jwt().authorities(BALANCES)))
+        assertThat(mvc.get().uri(BALANCES_URL, ANA_CHECKING).with(anaToken(BALANCES)))
                 .hasStatusOk()
                 .bodyJson()
                 .extractingPath("$.currency").isEqualTo("BRL");
@@ -102,7 +107,7 @@ class AccountControllerTest {
     @Test
     @DisplayName("Responde 403 no saldo quando o token não tem o escopo balances")
     void returnsForbiddenForTheBalanceWithoutTheBalanceScope() {
-        assertThat(mvc.get().uri(BALANCES_URL, ANA_CHECKING).with(jwt().authorities(ACCOUNTS)))
+        assertThat(mvc.get().uri(BALANCES_URL, ANA_CHECKING).with(anaToken(ACCOUNTS)))
                 .hasStatus(HttpStatus.FORBIDDEN);
     }
 
@@ -112,7 +117,46 @@ class AccountControllerTest {
         assertThat(mvc.get().uri(TRANSACTIONS_URL, ANA_CHECKING)
                 .param("fromDate", "2026-10-01")
                 .param("toDate", "2026-10-31")
-                .with(jwt().authorities(ACCOUNTS, BALANCES)))
+                .with(anaToken(ACCOUNTS, BALANCES)))
                 .hasStatus(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    @DisplayName("Lista as contas da cliente identificada pelo CPF do token")
+    void listsTheAccountsOfTheCustomerInTheToken() {
+        given(accountService.findByCustomer(ANA_CPF))
+                .willReturn(List.of(new AccountResponse(ANA_CHECKING, "0001", "10001-1", AccountType.CHECKING, "BRL")));
+
+        assertThat(mvc.get().uri(ACCOUNTS_URL).with(anaToken(ACCOUNTS)))
+                .hasStatusOk()
+                .bodyJson()
+                .extractingPath("$[0].number").isEqualTo("10001-1");
+    }
+
+    @Test
+    @DisplayName("Responde 403 em ProblemDetail quando o token não traz o CPF")
+    void returnsForbiddenWhenTheTokenHasNoCpf() {
+        assertThat(mvc.get().uri(ACCOUNTS_URL).with(jwt().authorities(ACCOUNTS)))
+                .hasStatus(HttpStatus.FORBIDDEN)
+                .hasContentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .bodyJson()
+                .extractingPath("$.title").isEqualTo("Cliente não identificada");
+    }
+
+    @Test
+    @DisplayName("Responde 404 para a conta de outra cliente, como se ela não existisse (BOLA)")
+    void returnsNotFoundForAnotherCustomersAccount() {
+        given(accountService.findById(BRUNO_CHECKING, ANA_CPF))
+                .willThrow(new AccountNotFoundException(BRUNO_CHECKING));
+
+        assertThat(mvc.get().uri(ACCOUNT_URL, BRUNO_CHECKING).with(anaToken(ACCOUNTS)))
+                .hasStatus(HttpStatus.NOT_FOUND)
+                .bodyJson()
+                .extractingPath("$.title").isEqualTo("Conta não encontrada");
+    }
+
+    // Um token da Ana: o claim cpf, como o auth-server coloca, e as permissões pedidas.
+    private static JwtRequestPostProcessor anaToken(GrantedAuthority... authorities) {
+        return jwt().jwt(token -> token.claim("cpf", ANA_CPF)).authorities(authorities);
     }
 }

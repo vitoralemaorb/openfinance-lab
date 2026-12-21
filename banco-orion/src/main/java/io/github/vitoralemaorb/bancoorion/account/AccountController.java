@@ -1,5 +1,6 @@
 package io.github.vitoralemaorb.bancoorion.account;
 
+import io.github.vitoralemaorb.bancoorion.customer.MissingCustomerIdentityException;
 import io.github.vitoralemaorb.bancoorion.transaction.TransactionResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -13,9 +14,10 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PagedModel;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ProblemDetail;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -29,6 +31,9 @@ import java.util.UUID;
 @RequestMapping("/open-banking/accounts/v1/accounts")
 public class AccountController {
 
+    // O claim que o auth-server coloca no token (CpfClaimCustomizer).
+    private static final String CPF_CLAIM = "cpf";
+
     private final AccountService accountService;
 
     public AccountController(AccountService accountService) {
@@ -40,8 +45,8 @@ public class AccountController {
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
     @GetMapping("/{accountId}")
-    public AccountResponse findById(@PathVariable UUID accountId) {
-        return accountService.findById(accountId);
+    public AccountResponse findById(@PathVariable UUID accountId, @AuthenticationPrincipal Jwt jwt) {
+        return accountService.findById(accountId, cpfOf(jwt));
     }
 
     @Operation(summary = "Consulta o saldo disponível de uma conta")
@@ -49,8 +54,8 @@ public class AccountController {
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
     @GetMapping("/{accountId}/balances")
-    public BalanceResponse findBalance(@PathVariable UUID accountId) {
-        return accountService.findBalance(accountId);
+    public BalanceResponse findBalance(@PathVariable UUID accountId, @AuthenticationPrincipal Jwt jwt) {
+        return accountService.findBalance(accountId, cpfOf(jwt));
     }
 
     @Operation(summary = "Consulta o extrato de uma conta por período",
@@ -68,17 +73,29 @@ public class AccountController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
             @RequestParam(defaultValue = "0") @Min(0) int page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
+            @AuthenticationPrincipal Jwt jwt) {
 
         PageRequest pageRequest = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "bookedAt"));
-        return new PagedModel<>(accountService.findTransactions(accountId, fromDate, toDate, pageRequest));
+        return new PagedModel<>(accountService.findTransactions(accountId, cpfOf(jwt), fromDate, toDate, pageRequest));
     }
 
-    // PROVISÓRIO: na Etapa C, o cliente virá do token (claim do JWT), e não de um cabeçalho.
     @Operation(summary = "Lista as contas do cliente",
-            description = "Provisório: o cliente é informado pelo cabeçalho X-Customer-Id. No futuro, ele virá do token de acesso.")
+            description = "O cliente é identificado pelo CPF que vem no token de acesso.")
+    @ApiResponse(responseCode = "403", description = "O token não identifica a cliente (sem o claim cpf)",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(implementation = ProblemDetail.class)))
     @GetMapping
-    public List<AccountResponse> findByCustomer(@RequestHeader("X-Customer-Id") UUID customerId) {
-        return accountService.findByCustomer(customerId);
+    public List<AccountResponse> findByCustomer(@AuthenticationPrincipal Jwt jwt) {
+        return accountService.findByCustomer(cpfOf(jwt));
+    }
+
+    // Lê o CPF da cliente no token. Sem ele, o banco não sabe de quem são as contas: 403.
+    private static String cpfOf(Jwt jwt) {
+        String cpf = jwt.getClaimAsString(CPF_CLAIM);
+        if (cpf == null || cpf.isBlank()) {
+            throw new MissingCustomerIdentityException();
+        }
+        return cpf;
     }
 }
