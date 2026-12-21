@@ -55,7 +55,7 @@ Cada serviço tem o seu próprio PostgreSQL: o do banco-orion na porta 5432 e o 
 
 Com os serviços no ar:
 
-- `http://localhost:8080/swagger-ui.html`: documentação da API do banco-orion, com testes pelo navegador
+- `http://localhost:8080/swagger-ui.html`: documentação da API do banco-orion, com testes pelo navegador. As chamadas exigem um access token do auth-server: clique em **Authorize** e cole o token.
 - `http://localhost:8080/actuator/health`: deve responder `{"status":"UP"}`
 - `http://localhost:9000/.well-known/openid-configuration`: endpoints anunciados pelo auth-server
 - `http://localhost:9000/login`: login da usuária fictícia `ana`, com a senha definida no `.env`
