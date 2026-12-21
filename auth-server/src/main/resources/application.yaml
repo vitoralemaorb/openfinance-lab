@@ -26,6 +26,9 @@ spring:
   security:
     oauth2:
       authorizationserver:
+        # Identidade fixa do auth-server: vai no claim iss de todo token.
+        # Precisa ser igual ao issuer-uri dos bancos.
+        issuer: http://localhost:9000
         client:
           finance-hub:
             registration:
