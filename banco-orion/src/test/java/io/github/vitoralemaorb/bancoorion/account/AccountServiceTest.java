@@ -29,6 +29,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 public class AccountServiceTest {
 
     private static final UUID ACCOUNT_ID = UUID.fromString("20000000-0000-0000-0000-000000000001");
+    private static final String ANA_CPF = "52998224725";
 
     @Mock
     private AccountRepository accountRepository;
@@ -46,7 +47,7 @@ public class AccountServiceTest {
     @Test
     @DisplayName("Recusa o extrato quando o início do período é depois do fim, sem consultar o banco")
     void rejectsInvertedPeriod() {
-        assertThatThrownBy(() -> accountService.findTransactions(ACCOUNT_ID,
+        assertThatThrownBy(() -> accountService.findTransactions(ACCOUNT_ID, ANA_CPF,
                 LocalDate.of(2026, 11, 30), LocalDate.of(2026, 11, 1),
                 PageRequest.of(0, 20)))
                 .isInstanceOf(InvalidPeriodException.class);
@@ -57,11 +58,11 @@ public class AccountServiceTest {
     @Test
     @DisplayName("Converte o período do extrato para instantes no horário de Brasília")
     void convertsThePeriodToBrasiliaTime() {
-        given(accountRepository.findById(ACCOUNT_ID)).willReturn(Optional.of(account));
+        given(accountRepository.findByIdAndCustomerCpf(ACCOUNT_ID, ANA_CPF)).willReturn(Optional.of(account));
         given(transactionRepository.findByAccountIdAndBookedAtBetween(any(), any(), any(), any()))
                 .willReturn(Page.empty());
 
-        accountService.findTransactions(ACCOUNT_ID,
+        accountService.findTransactions(ACCOUNT_ID, ANA_CPF,
                 LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30),
                 PageRequest.of(0, 20));
 
@@ -73,19 +74,19 @@ public class AccountServiceTest {
     }
 
     @Test
-    @DisplayName("Lança AccountNotFoundException quando a conta não existe")
+    @DisplayName("Lança AccountNotFoundException quando a conta não existe ou não é da cliente")
     void throwsWhenTheAccountDoesNotExist() {
-        given(accountRepository.findById(ACCOUNT_ID)).willReturn(Optional.empty());
-        assertThatThrownBy(() -> accountService.findBalance(ACCOUNT_ID))
+        given(accountRepository.findByIdAndCustomerCpf(ACCOUNT_ID, ANA_CPF)).willReturn(Optional.empty());
+        assertThatThrownBy(() -> accountService.findBalance(ACCOUNT_ID, ANA_CPF))
                 .isInstanceOf(AccountNotFoundException.class);
     }
 
     @Test
     @DisplayName("Devolve o saldo e a moeda da conta")
     void returnsTheBalance() {
-        given(accountRepository.findById(ACCOUNT_ID)).willReturn(Optional.of(account));
+        given(accountRepository.findByIdAndCustomerCpf(ACCOUNT_ID, ANA_CPF)).willReturn(Optional.of(account));
 
-        BalanceResponse balance = accountService.findBalance(ACCOUNT_ID);
+        BalanceResponse balance = accountService.findBalance(ACCOUNT_ID, ANA_CPF);
 
         assertThat(balance.availableAmount()).isEqualByComparingTo("0.00");
         assertThat(balance.currency()).isEqualTo("BRL");

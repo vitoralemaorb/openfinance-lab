@@ -79,7 +79,7 @@ Inspirada nas APIs de Contas do Open Finance Brasil. Todos os erros seguem o for
 | `GET /open-banking/accounts/v1/accounts/{accountId}/balances` | Saldo disponível |
 | `GET /open-banking/accounts/v1/accounts/{accountId}/transactions?fromDate=&toDate=` | Extrato paginado por período |
 
-> Provisório: até a chegada do OAuth 2.1, o cliente é informado pelo cabeçalho `X-Customer-Id`.
+Todas as rotas exigem um access token emitido pelo auth-server, com o escopo da rota (`accounts`, `balances` ou `transactions`). A cliente é identificada pelo CPF que vem no token: cada uma só enxerga as próprias contas, e a conta de outra pessoa responde 404, como se não existisse.
 
 ## Modelo de dados
 

@@ -1,6 +1,7 @@
 package io.github.vitoralemaorb.bancoorion.error;
 
 import io.github.vitoralemaorb.bancoorion.account.AccountNotFoundException;
+import io.github.vitoralemaorb.bancoorion.customer.MissingCustomerIdentityException;
 import io.github.vitoralemaorb.bancoorion.transaction.InvalidPeriodException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,6 +22,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 HttpStatus.NOT_FOUND,
                 ex.getMessage());
         problem.setTitle("Conta não encontrada");
+        return problem;
+    }
+
+    @ExceptionHandler(MissingCustomerIdentityException.class)
+    public ProblemDetail handleMissingCustomerIdentity(MissingCustomerIdentityException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.FORBIDDEN,
+                ex.getMessage());
+        problem.setTitle("Cliente não identificada");
         return problem;
     }
 

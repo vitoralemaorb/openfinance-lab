@@ -29,23 +29,23 @@ public class AccountService {
     }
 
     @Transactional(readOnly = true)
-    public AccountResponse findById(UUID accountId) {
-        return AccountResponse.from(findAccount(accountId));
+    public AccountResponse findById(UUID accountId, String cpf) {
+        return AccountResponse.from(findAccount(accountId, cpf));
     }
 
     @Transactional(readOnly = true)
-    public BalanceResponse findBalance(UUID accountId) {
-        return BalanceResponse.from(findAccount(accountId));
+    public BalanceResponse findBalance(UUID accountId, String cpf) {
+        return BalanceResponse.from(findAccount(accountId, cpf));
     }
 
     @Transactional(readOnly = true)
-    public Page<TransactionResponse> findTransactions(UUID accountId, LocalDate fromDate,
+    public Page<TransactionResponse> findTransactions(UUID accountId, String cpf, LocalDate fromDate,
                                                       LocalDate toDate, Pageable pageable) {
         if (fromDate.isAfter(toDate)) {
             throw new InvalidPeriodException(fromDate, toDate);
         }
 
-        Account account = findAccount(accountId);
+        Account account = findAccount(accountId, cpf);
 
         Instant from = fromDate.atStartOfDay(BANK_ZONE).toInstant();
         Instant to = toDate.atTime(LocalTime.MAX).atZone(BANK_ZONE).toInstant();
@@ -56,14 +56,15 @@ public class AccountService {
     }
 
     @Transactional(readOnly = true)
-    public List<AccountResponse> findByCustomer(UUID customerId) {
-        return accountRepository.findByCustomerId(customerId).stream()
+    public List<AccountResponse> findByCustomer(String cpf) {
+        return accountRepository.findByCustomerCpf(cpf).stream()
                 .map(AccountResponse::from)
                 .toList();
     }
 
-    private Account findAccount(UUID accountId) {
-        return accountRepository.findById(accountId)
+    // A conta só é encontrada se for da cliente. Se não for, é como se não existisse: 404.
+    private Account findAccount(UUID accountId, String cpf) {
+        return accountRepository.findByIdAndCustomerCpf(accountId, cpf)
                 .orElseThrow(() -> new AccountNotFoundException(accountId));
     }
 }
