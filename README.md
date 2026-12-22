@@ -68,6 +68,20 @@ Para desligar os bancos: `docker compose down` (os dados ficam guardados nos vol
 
 No Windows, sem Git Bash, use `mvnw.cmd verify`.
 
+### Como obter um access token
+
+No Windows, com o auth-server no ar, o script faz o fluxo authorization code + PKCE e copia o token para a área de transferência:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\obter-token.ps1
+```
+
+1. O navegador abre: entre como `ana` e autorize os escopos.
+2. No final, ele mostra um erro de conexão. É esperado: o `finance-hub` (porta 8090) ainda não existe.
+3. Copie a URL da barra de endereço, cole no terminal e use o token no **Authorize** do Swagger.
+
+Opções: `-Scope "openid accounts transactions"` troca os escopos (padrão: `openid accounts balances`), e `-ShowClaims` mostra os dados do token, incluindo o CPF.
+
 ## API do banco-orion
 
 Inspirada nas APIs de Contas do Open Finance Brasil. Todos os erros seguem o formato ProblemDetail (RFC 9457).
@@ -146,6 +160,7 @@ openfinance-lab/
 ├── .env.example         ← modelo das variáveis de ambiente
 ├── banco-orion/         ← primeiro banco fictício
 ├── auth-server/         ← servidor de autorização OAuth 2.1
+├── scripts/             ← scripts de apoio ao desenvolvimento
 ├── docs/                ← documentação do projeto
 │   └── adr/             ← registros das decisões de arquitetura
 └── .github/             ← template de Pull Request
