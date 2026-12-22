@@ -1,2 +1,20 @@
+# Fim de linha: LF dentro do repositório e CRLF na cópia de trabalho,
+# em qualquer máquina, sem depender do core.autocrlf de quem clona.
+* text=auto eol=crlf
+
+# Scripts que rodam no Linux precisam de LF.
 /mvnw text eol=lf
+*.sh text eol=lf
+
+# Scripts do Windows: sempre texto com CRLF.
 *.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binários: o Git nunca converte o conteúdo nem tenta mostrar diff.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.jar binary
