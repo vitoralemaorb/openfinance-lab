@@ -1,0 +1,7 @@
+# Só no perfil dev. Usuário de demonstração, criado no banco na primeira subida (DemoUserInitializer)
+# O CPF é o mesmo da Ana no banco-orion: é por ele que os bancos acham a cliente.
+auth:
+  demo-user:
+    username: ana
+    password: ${AUTH_DEMO_USER_PASSWORD}
+    cpf: "52998224725"

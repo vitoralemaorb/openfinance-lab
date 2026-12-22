@@ -48,8 +48,10 @@ docker compose ps        # aguarde os dois com o status "healthy"
 
 ./mvnw verify                                                # compila e roda os testes
 java -jar banco-orion/target/banco-orion-0.1.0-SNAPSHOT.jar  # sobe o banco-orion (porta 8080)
-java -jar auth-server/target/auth-server-0.1.0-SNAPSHOT.jar  # em outro terminal: sobe o auth-server (porta 9000)
+java -jar auth-server/target/auth-server-0.1.0-SNAPSHOT.jar --spring.profiles.active=dev  # em outro terminal: sobe o auth-server (porta 9000)
 ```
+
+O perfil `dev` cria a usuária de demonstração `ana`. No IntelliJ, informe `dev` no campo **Active profiles** da configuração de execução `AuthServerApplication`.
 
 Cada serviço tem o seu próprio PostgreSQL: o do banco-orion na porta 5432 e o do auth-server na 5433. Se um banco cair, o outro continua no ar.
 
@@ -60,7 +62,7 @@ Com os serviços no ar:
 - `http://localhost:9000/.well-known/openid-configuration`: endpoints anunciados pelo auth-server
 - `http://localhost:9000/login`: login da usuária fictícia `ana`, com a senha definida no `.env`
 
-Na primeira subida, o Flyway cria as tabelas de cada serviço. No banco-orion, ele insere os dados fictícios (3 clientes, 5 contas e 186 transações). No auth-server, a usuária `ana` é criada no banco, com a senha do `.env` guardada em hash BCrypt.
+Na primeira subida, o Flyway cria as tabelas de cada serviço. No banco-orion, ele insere os dados fictícios (3 clientes, 5 contas e 186 transações). No auth-server, só no perfil `dev`, a usuária `ana` é criada no banco, com a senha do `.env` guardada em hash BCrypt.
 
 Os testes usam o Testcontainers: cada execução sobe um PostgreSQL próprio, num container descartável. Basta o Docker estar rodando; o `docker compose up` não é necessário para o `verify`.
 
