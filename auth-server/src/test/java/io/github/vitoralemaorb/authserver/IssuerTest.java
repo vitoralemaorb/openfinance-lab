@@ -14,10 +14,8 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @Import(TestcontainersConfiguration.class)
-@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
-        "AUTH_DEMO_USER_PASSWORD=authpassword",
-        "FINANCE_HUB_CLIENT_SECRET=financesecret"
-})
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
+        properties = "FINANCE_HUB_CLIENT_SECRET=financesecret")
 class IssuerTest {
 
     @LocalServerPort
