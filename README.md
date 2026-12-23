@@ -164,7 +164,8 @@ openfinance-lab/
 ├── auth-server/         ← servidor de autorização OAuth 2.1
 ├── scripts/             ← scripts de apoio ao desenvolvimento
 ├── docs/                ← documentação do projeto
-│   └── adr/             ← registros das decisões de arquitetura
+│   ├── adr/             ← registros das decisões de arquitetura
+│   └── specs/           ← especificações das funcionalidades
 └── .github/             ← template de Pull Request
 ```
 
@@ -181,10 +182,13 @@ Cada serviço é um módulo Maven que herda do `pom.xml` da raiz, que por sua ve
 ## Documentação
 
 - [`docs/VERSIONAMENTO.md`](docs/VERSIONAMENTO.md): fluxo de trabalho (branches, commits e Pull Requests), versionamento, convenções do banco e regra de idioma
+- Especificações:
+  - [Consentimento (Fase 1, Etapa D)](docs/specs/consentimento.md)
 - Decisões de arquitetura:
   - [ADR-0001: Monorepo com Maven multi-módulo](docs/adr/0001-monorepo-maven-multi-modulo.md)
   - [ADR-0002: O Flyway cria as tabelas; o Hibernate só valida](docs/adr/0002-flyway-cria-as-tabelas.md)
   - [ADR-0003: Valores monetários como número no JSON](docs/adr/0003-valores-monetarios-no-json.md)
+  - [ADR-0004: Consentimento no auth-server, conferido pelo banco por introspecção](docs/adr/0004-consentimento-no-auth-server.md)
 
 ## Autor
 
