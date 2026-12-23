@@ -4,7 +4,7 @@
 - **Data:** 2026-12-22
 - **Módulos afetados:** `auth-server` (a maior parte), `banco-orion` e `scripts/`
 
-Nada desta spec está implementado. Cada PR da seção 4 segue o fluxo de uma
+A implementação segue os PRs da seção 4, e cada um segue o fluxo de uma
 tarefa de `docs/VERSIONAMENTO.md` (seção 1).
 
 ---
@@ -101,7 +101,7 @@ Diferenças importantes para o plano atual:
 | Versão `v3` na URL | `/open-banking/consents/v3/consents` | **Simplificar**: `v1`, como as contas, que também começaram em `v1` (`docs/VERSIONAMENTO.md`) |
 | Envelope `data`, `links` e `meta` | Toda resposta tem os três | **Adotar só o `data`**: `links` e `meta` ficam de fora |
 | Expiração do `AWAITING_AUTHORISATION` | 60 minutos sem autorização: `REJECTED` com `CONSENT_EXPIRED` | **Adotar**, calculada na leitura, sem agendador (2.8) |
-| `expirationDateTime` opcional (consentimento por prazo indeterminado) | Permitido, até 12 meses ou indeterminado, conforme a versão | **Simplificar**: obrigatória, no futuro e até 12 meses |
+| `expirationDateTime` opcional (consentimento por prazo indeterminado) | Permitido, até 12 meses ou indeterminado, conforme a versão | **Simplificar**: obrigatória, no futuro e até 12 meses. O limite de 12 meses **na criação** é regra nossa: no oficial, ele aparece na renovação (8.5) |
 
 ### 2.2 Onde mora o consentimento
 
@@ -247,10 +247,22 @@ carrega um consentimento. As regras:
 
 - `AWAITING_AUTHORISATION` criado há mais de 60 minutos: `REJECTED`,
   `rejectedBy = ASPSP`, `CONSENT_EXPIRED`;
+- `AWAITING_AUTHORISATION` com `expirationDateTime` no passado, mesmo antes
+  dos 60 minutos: também `REJECTED`, `ASPSP`, `CONSENT_EXPIRED`. Vale o prazo
+  que vencer primeiro, e o motivo é o mesmo porque a cliente nunca
+  autorizou. É decisão nossa;
 - `AUTHORISED` com `expirationDateTime` no passado: `REJECTED`,
-  `rejectedBy = ASPSP`, `CONSENT_MAX_DATE_REACHED`.
+  `rejectedBy = ASPSP`, `CONSENT_MAX_DATE_REACHED`;
+- `REJECTED`: não muda nada e não dá erro, porque ler um consentimento
+  rejeitado precisa funcionar.
 
-A hora vem de um bean `Clock` (UTC), que nos testes é trocado por um
+No instante exato do prazo, o consentimento ainda vale: só expira depois
+dele. O `authorise`, o `reject` e o `revoke` também conferem os prazos, para
+não depender de quem chama. Por isso, o `DELETE` de um consentimento vencido
+responde `422`.
+
+A entidade recebe a hora por parâmetro. Quem a fornece é o `ConsentService`,
+com um bean `Clock` (UTC), criado no PR 5 e trocado nos testes por um
 `Clock.fixed(...)`.
 
 ### 2.9 Máquina de estados
@@ -259,7 +271,7 @@ A hora vem de um bean `Clock` (UTC), que nos testes é trocado por um
 stateDiagram-v2
     [*] --> AWAITING_AUTHORISATION: POST /consents
     AWAITING_AUTHORISATION --> AUTHORISED: cliente autoriza
-    AWAITING_AUTHORISATION --> REJECTED: cliente recusa, CPF diferente, 60 min, DELETE
+    AWAITING_AUTHORISATION --> REJECTED: cliente recusa, CPF diferente, 60 min, expirationDateTime, DELETE
     AUTHORISED --> REJECTED: DELETE ou expirationDateTime
     REJECTED --> [*]
 ```
@@ -270,10 +282,11 @@ stateDiagram-v2
 | `AWAITING_AUTHORISATION` | cliente recusa | `REJECTED` | `USER` | `CUSTOMER_MANUALLY_REJECTED` |
 | `AWAITING_AUTHORISATION` | CPF da cliente logada diferente | `REJECTED` | `ASPSP` | `INTERNAL_SECURITY_REASON` |
 | `AWAITING_AUTHORISATION` | 60 minutos sem decisão | `REJECTED` | `ASPSP` | `CONSENT_EXPIRED` |
+| `AWAITING_AUTHORISATION` | passou da `expirationDateTime` antes da decisão | `REJECTED` | `ASPSP` | `CONSENT_EXPIRED` |
 | `AWAITING_AUTHORISATION` | `DELETE` da receptora | `REJECTED` | `USER` | `CUSTOMER_MANUALLY_REJECTED` |
 | `AUTHORISED` | `DELETE` da receptora | `REJECTED` | `USER` | `CUSTOMER_MANUALLY_REVOKED` |
 | `AUTHORISED` | passou da `expirationDateTime` | `REJECTED` | `ASPSP` | `CONSENT_MAX_DATE_REACHED` |
-| `REJECTED` | qualquer evento | erro `422` | | |
+| `REJECTED` | autorizar, recusar ou revogar | erro `422` | | |
 
 As transições ficam **dentro da entidade** (`authorise()`, `reject(...)`,
 `revoke()`, `expireIfNeeded(...)`), que lança
@@ -281,9 +294,10 @@ As transições ficam **dentro da entidade** (`authorise()`, `reject(...)`,
 regra fica num lugar só e é testada sem Spring. Cada linha da tabela, mais a
 criação, também acrescenta uma linha no histórico (2.13).
 
-> No `DELETE`, o OFB considera que a cliente revogou pelo aplicativo da
-> receptora: por isso `rejectedBy = USER`. Os códigos de motivo precisam ser
-> conferidos na especificação oficial (8.5).
+> O oficial não escreve o `rejectedBy` nem o motivo do `DELETE`. Usar `USER`
+> com `CUSTOMER_MANUALLY_REVOKED` (ou `CUSTOMER_MANUALLY_REJECTED`, se ainda
+> aguardava) é decisão nossa, deduzida da regra "cliente solicitou a
+> revogação na receptora" (8.5).
 
 ### 2.10 Configuração de segurança do `auth-server`
 
@@ -329,6 +343,16 @@ A API de consentimentos usa `ProblemDetail` (RFC 9457), como o banco.
 
 O consentimento de outro client responde `404`, e não `403`, pelo mesmo
 motivo da conta de outra cliente: não revelar que ele existe (BOLA).
+
+Os `422` levam o código oficial do Open Finance Brasil na propriedade `code`
+do `ProblemDetail`:
+
+| Situação | `code` |
+| --- | --- |
+| `DELETE` de um consentimento `REJECTED` | `CONSENTIMENTO_EM_STATUS_REJEITADO` |
+| Agrupamento de permissões errado (2.6) | `COMBINACAO_PERMISSOES_INCORRETA` |
+
+Os códigos dos outros `422` (datas e CPF) ficam para conferir no PR 5.
 
 ### 2.13 Histórico dos estados
 
@@ -462,8 +486,9 @@ Escolhas:
   uma apagar a outra.
 - **Permissões numa tabela à parte** (e não um texto separado por vírgula):
   a chave primária impede repetição e cada linha é um valor do enum.
-- **Sem `rejection_reason` como `CHECK`:** a lista de motivos ainda vai
-  mudar (8.5); o enum no Java é quem valida.
+- **Sem `rejection_reason` como `CHECK`:** a lista de motivos pode mudar,
+  porque a versão atual do swagger ainda não foi conferida (8.5); o enum no
+  Java é quem valida.
 
 ### 3.2 Entidade e enums (auth-server, pacote `consent`)
 
@@ -520,6 +545,9 @@ public class ConsentStatusChange {
 | `ConsentPermission` | `ACCOUNTS_READ`, `ACCOUNTS_BALANCES_READ`, `ACCOUNTS_TRANSACTIONS_READ` (cada um sabe o seu escopo) |
 | `ConsentActor` | `USER` (a cliente), `ASPSP` (a instituição, aqui o `auth-server`), `TPP` (a receptora). Usado no `rejectedBy` e no `changedBy` do histórico |
 | `RejectionReason` | `CUSTOMER_MANUALLY_REJECTED`, `CUSTOMER_MANUALLY_REVOKED`, `CONSENT_EXPIRED`, `CONSENT_MAX_DATE_REACHED`, `INTERNAL_SECURITY_REASON` |
+
+O oficial tem também o motivo `CONSENT_TECHNICAL_ISSUE`, que fica de fora: o
+projeto não usa Hybrid Flow.
 
 `ConsentUrn`: converte `UUID` ↔ `urn:openfinance-lab:<uuid>` e devolve
 `Optional.empty()` para texto que não é uma URN válida.
@@ -662,10 +690,10 @@ cada um.
 | PR | Branch | Título (vira o commit na `main`) | Conteúdo |
 | --- | --- | --- | --- |
 | 1 | `docs/spec-consentimento` | `docs: adiciona a spec e o ADR do consentimento` | Esta spec e o ADR-0004 (2.1 a 2.7 resumidos) |
-| 2 | `feat/entidade-consent` | `feat(auth-server): cria a entidade de consentimento` | `V3`, `V4`, `Consent`, enums, `ConsentUrn`, `ConsentRepository`, bean `Clock`. Sem API |
+| 2 | `feat/entidade-consent` | `feat(auth-server): cria a entidade de consentimento` | `V3`, `V4`, `Consent`, enums, `ConsentUrn`, `ConsentRepository`. Sem API |
 | 3 | `feat/historico-consentimento` | `feat(auth-server): registra o histórico de estados do consentimento` | `V5`, `ConsentStatusChange`, `changeStatus(...)` no `Consent`, a linha da criação (2.13) |
 | 4 | `refactor/filter-chains-auth-server` | `refactor(auth-server): declara as cadeias de segurança explicitamente` | As três `SecurityFilterChain` (2.10), sem mudar comportamento |
-| 5 | `feat/api-consentimento` | `feat(auth-server): adiciona a criação e a consulta do consentimento` | `POST` e `GET`, DTOs, `ConsentService`, erros, `client_credentials` e `consents` no `finance-hub` |
+| 5 | `feat/api-consentimento` | `feat(auth-server): adiciona a criação e a consulta do consentimento` | `POST` e `GET`, DTOs, `ConsentService`, bean `Clock`, erros, `client_credentials` e `consents` no `finance-hub` |
 | 6 | `feat/revogacao-consentimento` | `feat(auth-server): adiciona a revogação do consentimento` | `DELETE` |
 | 7 | `feat/escopo-consent` | `feat(auth-server): exige o consentimento no pedido de autorização` | Validador do escopo `consent:` (2.4) e o script `obter-token.ps1` passando a criar o consentimento antes (sem isso, o script quebra) |
 | 8 | `feat/tela-consentimento` | `feat(auth-server): adiciona a tela de consentimento` | Thymeleaf (página no Notion antes), `ConsentPageController`, template, `ConsentDecisionCustomizer` |
@@ -769,7 +797,7 @@ separa a cadeia da API numa classe própria para facilitar esse `@Import`.
 **C9. Agrupamento de permissões**
 - **Dado** um token válido
 - **Quando** envia só `ACCOUNTS_BALANCES_READ`
-- **Então** responde `422`, explicando que ela exige `ACCOUNTS_READ`
+- **Então** responde `422` com `code: COMBINACAO_PERMISSOES_INCORRETA`, explicando que ela exige `ACCOUNTS_READ`
 
 **C10. CPF inválido ou `rel` diferente de `CPF`**
 - **Dado** um token válido
@@ -828,7 +856,7 @@ separa a cadeia da API numa classe própria para facilitar esse `@Import`.
 **D3. Revoga duas vezes**
 - **Dado** um consentimento já `REJECTED`
 - **Quando** faz o `DELETE`
-- **Então** responde `422`, e o motivo original não muda
+- **Então** responde `422` com `code: CONSENTIMENTO_EM_STATUS_REJEITADO`, e o motivo original não muda
 
 **D4. Revoga o de outro client**
 - **Dado** um consentimento de `outro-client`
@@ -1137,14 +1165,19 @@ Esperado: as três linhas do caso H2.
    data é obrigatória.
 4. **Tela para a cliente revogar.** Ficou de fora por decisão sua; pode
    voltar na Fase 2, junto com o `finance-hub`.
-5. **Códigos de motivo e regras de expiração.** Os nomes
-   (`CUSTOMER_MANUALLY_REVOKED`, `CONSENT_MAX_DATE_REACHED`,
-   `INTERNAL_SECURITY_REASON`), quem é o `rejectedBy` no `DELETE` e o prazo
-   de 60 minutos vêm da especificação de Consentimentos do OFB e precisam
-   ser conferidos no portal oficial (versão vigente) antes do PR 2. A busca
-   que fiz não encontrou a lista oficial: só exemplos de empresas que
-   implementam a API, e alguns são do consentimento de pagamento, que tem
-   regras diferentes.
+5. **Códigos de motivo e regras de expiração: conferido em 2026-12-23** na
+   documentação oficial do Open Finance Brasil (página "Orientações - [DC]
+   Consentimento" e swagger).
+   - **Confirmados:** o prazo de 60 minutos, os estados, `REJECTED` como
+     estado final, a grafia dos 5 códigos de motivo e os valores de
+     `rejectedBy` (`USER`, `ASPSP`, `TPP`).
+   - **De fora:** `CONSENT_TECHNICAL_ISSUE` existe no oficial, mas o projeto
+     não usa Hybrid Flow.
+   - **Regras nossas:** o limite de 12 meses na criação (no oficial, ele
+     aparece na renovação); e o `rejectedBy` e o motivo do `DELETE`, que o
+     oficial não escreve (2.9).
+   - **Ainda não conferido:** os enums vêm do swagger v2.2.0; a versão atual
+     é a v3.4.0.
 6. **PRs 7 e 8 juntos ou separados** (seção 4).
 7. **Listar consentimentos** (`GET /consents` da receptora): não há no OFB de
    dados para a receptora; fica de fora, a não ser que o `finance-hub` precise.
