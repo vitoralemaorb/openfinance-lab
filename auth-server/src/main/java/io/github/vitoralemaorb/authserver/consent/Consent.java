@@ -1,5 +1,6 @@
 package io.github.vitoralemaorb.authserver.consent;
 
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
@@ -11,12 +12,16 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -61,6 +66,11 @@ public class Consent {
     @Enumerated(EnumType.STRING)
     private Set<ConsentPermission> permissions = new HashSet<>();
 
+    // Só de inclusão: cada mudança de status acrescenta uma linha, gravada junto com o consentimento.
+    @OneToMany(mappedBy = "consent", cascade = CascadeType.PERSIST)
+    @OrderBy("changedAt")
+    private List<ConsentStatusChange> history = new ArrayList<>();
+
     protected Consent() {
     }
 
@@ -71,7 +81,7 @@ public class Consent {
         this.permissions = new HashSet<>(permissions);
         this.expirationDateTime = expirationDateTime;
         this.createdAt = now;
-        changeStatus(ConsentStatus.AWAITING_AUTHORISATION, now);
+        changeStatus(ConsentStatus.AWAITING_AUTHORISATION, ConsentActor.TPP, null, now);
     }
 
     // Toda operação confere o relógio antes do status: um consentimento vencido vira REJECTED
@@ -79,7 +89,7 @@ public class Consent {
     public void authorise(Instant now) {
         expireIfNeeded(now);
         requireAwaitingAuthorisation();
-        changeStatus(ConsentStatus.AUTHORISED, now);
+        changeStatus(ConsentStatus.AUTHORISED, ConsentActor.USER, null, now);
     }
 
     // Recusa antes da autorização. Depois dela, o caminho é o revoke.
@@ -142,11 +152,13 @@ public class Consent {
     private void moveToRejected(ConsentActor by, RejectionReason reason, Instant now) {
         this.rejectedBy = by;
         this.rejectionReason = reason;
-        changeStatus(ConsentStatus.REJECTED, now);
+        changeStatus(ConsentStatus.REJECTED, by, reason, now);
     }
 
-    // Único lugar que muda o status: no PR 3, o histórico entra aqui.
-    private void changeStatus(ConsentStatus to, Instant now) {
+    // Único lugar que muda o status: não há como mudá-lo sem registrar no histórico.
+    private void changeStatus(ConsentStatus to, ConsentActor actor, RejectionReason reason, Instant now) {
+        // Antes de trocar o status: aqui ele ainda é o anterior (null na criação).
+        history.add(new ConsentStatusChange(this, status, to, actor, reason, now));
         this.status = to;
         this.statusUpdatedAt = now;
     }
@@ -189,5 +201,9 @@ public class Consent {
 
     public Set<ConsentPermission> getPermissions() {
         return Set.copyOf(permissions);
+    }
+
+    public List<ConsentStatusChange> getHistory() {
+        return List.copyOf(history);
     }
 }

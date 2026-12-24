@@ -459,12 +459,14 @@ CREATE TABLE consent_status_history (
 
     CONSTRAINT pk_consent_status_history PRIMARY KEY (id),
     CONSTRAINT fk_consent_status_history_consent FOREIGN KEY (consent_id) REFERENCES consent (id),
-    -- A criação é a única linha sem estado anterior.
     CONSTRAINT ck_consent_status_history_from_status CHECK (
         from_status IS NULL OR from_status IN ('AWAITING_AUTHORISATION', 'AUTHORISED', 'REJECTED')),
     CONSTRAINT ck_consent_status_history_to_status CHECK (
         to_status IN ('AWAITING_AUTHORISATION', 'AUTHORISED', 'REJECTED')),
     CONSTRAINT ck_consent_status_history_changed_by CHECK (changed_by IN ('USER', 'ASPSP', 'TPP')),
+    -- Só a criação não tem estado anterior, e nada volta para AWAITING_AUTHORISATION.
+    CONSTRAINT ck_consent_status_history_creation CHECK (
+        (from_status IS NULL) = (to_status = 'AWAITING_AUTHORISATION')),
     -- Mesma regra da consent: só a ida para REJECTED tem motivo.
     CONSTRAINT ck_consent_status_history_rejection CHECK (
         (to_status = 'REJECTED') = (rejection_reason IS NOT NULL))
