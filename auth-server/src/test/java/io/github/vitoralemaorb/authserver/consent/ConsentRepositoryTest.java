@@ -1,8 +1,11 @@
 package io.github.vitoralemaorb.authserver.consent;
 
 import io.github.vitoralemaorb.authserver.TestcontainersConfiguration;
+import org.hibernate.query.NativeQuery;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
@@ -17,6 +20,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 @DataJpaTest
 @Import(TestcontainersConfiguration.class)
@@ -54,12 +58,12 @@ class ConsentRepositoryTest {
         entityManager.clear();
 
         Consent revokedCopy = consentRepository.findById(id).orElseThrow();
+        revokedCopy.revoke(LATER); // antes do detach: o histórico LAZY precisa da sessão aberta
         entityManager.detach(revokedCopy); // solta a cópia, como se fosse de outra requisição
         Consent authorisedCopy = consentRepository.findById(id).orElseThrow();
 
         authorisedCopy.authorise(LATER);
-        consentRepository.saveAndFlush(authorisedCopy);
-        revokedCopy.revoke(LATER);
+        consentRepository.flush(); // já é gerenciado: o Hibernate percebe a mudança sem o save
 
         assertThatThrownBy(() -> consentRepository.saveAndFlush(revokedCopy))
                 .isInstanceOf(OptimisticLockingFailureException.class);
@@ -91,6 +95,65 @@ class ConsentRepositoryTest {
                 .hasMessageContaining("ck_consent_rejection");
     }
 
+    @Test
+    @DisplayName("Grava cada mudança de status junto com o consentimento")
+    void savesEachStatusChangeWithTheConsent() {
+        Instant revokedAt = LATER.plusSeconds(60);
+        UUID id = consentRepository.saveAndFlush(newConsent(ANA_CPF)).getId();
+        entityManager.clear();
+
+        // Relê a cada passo, como fariam três requisições diferentes.
+        consentRepository.findById(id).orElseThrow().authorise(LATER);
+        flushAndClear();
+        consentRepository.findById(id).orElseThrow().revoke(revokedAt);
+        flushAndClear();
+
+        assertThat(consentRepository.findById(id).orElseThrow().getHistory())
+                .extracting(ConsentStatusChange::getFromStatus, ConsentStatusChange::getToStatus,
+                        ConsentStatusChange::getChangedBy, ConsentStatusChange::getRejectionReason,
+                        ConsentStatusChange::getChangedAt)
+                .containsExactly(
+                        tuple(null, ConsentStatus.AWAITING_AUTHORISATION, ConsentActor.TPP, null, CREATED_AT),
+                        tuple(ConsentStatus.AWAITING_AUTHORISATION, ConsentStatus.AUTHORISED,
+                                ConsentActor.USER, null, LATER),
+                        tuple(ConsentStatus.AUTHORISED, ConsentStatus.REJECTED,
+                                ConsentActor.USER, RejectionReason.CUSTOMER_MANUALLY_REVOKED, revokedAt));
+    }
+
+    @Test
+    @DisplayName("Lê o histórico pela data da mudança, e não pela ordem de gravação")
+    void loadsTheHistoryOrderedByChangeDate() {
+        UUID id = consentRepository.saveAndFlush(newConsent(ANA_CPF)).getId();
+        insertHistoryLine(id, "AUTHORISED", "REJECTED", "USER", "CUSTOMER_MANUALLY_REVOKED", LATER.plusSeconds(60));
+        insertHistoryLine(id, "AWAITING_AUTHORISATION", "AUTHORISED", "USER", null, LATER);
+        entityManager.clear();
+
+        assertThat(consentRepository.findById(id).orElseThrow().getHistory())
+                .extracting(ConsentStatusChange::getToStatus)
+                .containsExactly(ConsentStatus.AWAITING_AUTHORISATION, ConsentStatus.AUTHORISED,
+                        ConsentStatus.REJECTED);
+    }
+
+    // Cada linha quebra uma única regra. Campo vazio vira null.
+    @ParameterizedTest
+    @CsvSource({
+            "CONSUMED, AUTHORISED, USER, , ck_consent_status_history_from_status",
+            "AWAITING_AUTHORISATION, CONSUMED, USER, , ck_consent_status_history_to_status",
+            "AWAITING_AUTHORISATION, AUTHORISED, BANK, , ck_consent_status_history_changed_by",
+            ", AUTHORISED, USER, , ck_consent_status_history_creation",
+            "AUTHORISED, AWAITING_AUTHORISATION, USER, , ck_consent_status_history_creation",
+            "AWAITING_AUTHORISATION, AUTHORISED, USER, CONSENT_EXPIRED, ck_consent_status_history_rejection",
+            "AUTHORISED, REJECTED, USER, , ck_consent_status_history_rejection"
+    })
+    @DisplayName("O banco recusa uma linha incoerente no histórico")
+    void rejectsAnInconsistentHistoryLine(String from, String to, String changedBy, String reason,
+                                          String constraint) {
+        UUID id = consentRepository.saveAndFlush(newConsent(ANA_CPF)).getId();
+
+        assertThatThrownBy(() -> insertHistoryLine(id, from, to, changedBy, reason, LATER))
+                .hasMessageContaining(constraint);
+    }
+
     private Consent newConsent(String cpf) {
         return new Consent("finance-hub", cpf,
                 Set.of(ConsentPermission.ACCOUNTS_READ, ConsentPermission.ACCOUNTS_BALANCES_READ),
@@ -103,6 +166,31 @@ class ConsentRepositoryTest {
                 .createNativeQuery("UPDATE consent SET status = :status WHERE id = :id")
                 .setParameter("status", status)
                 .setParameter("id", id)
+                .executeUpdate();
+    }
+
+    private void flushAndClear() {
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    // SQL direto porque o Consent só cria linhas coerentes. O tipo é informado por causa dos nulls.
+    private void insertHistoryLine(UUID consentId, String from, String to, String changedBy,
+                                   String reason, Instant changedAt) {
+        entityManager.getEntityManager()
+                .createNativeQuery("""
+                        INSERT INTO consent_status_history
+                            (id, consent_id, from_status, to_status, changed_by, rejection_reason, changed_at)
+                        VALUES (:id, :consentId, :from, :to, :changedBy, :reason, :changedAt)
+                        """)
+                .unwrap(NativeQuery.class)
+                .setParameter("id", UUID.randomUUID())
+                .setParameter("consentId", consentId)
+                .setParameter("from", from, String.class)
+                .setParameter("to", to)
+                .setParameter("changedBy", changedBy)
+                .setParameter("reason", reason, String.class)
+                .setParameter("changedAt", changedAt)
                 .executeUpdate();
     }
 }
