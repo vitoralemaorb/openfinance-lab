@@ -730,7 +730,7 @@ Observações:
 | `ConsentPermission` e `ConsentUrn` | Unitário | Mapeamento permissão → escopo; URN de ida e volta; URN inválida |
 | `ConsentService` | Mockito (`ConsentRepository`), `Clock.fixed` | Criação (datas, agrupamento, CPF), consulta de outro client, revogação, expiração gravada na leitura |
 | `ConsentRepository` | `@DataJpaTest` + Testcontainers | Grava e lê com as permissões; `CHECK` de status, de CPF e de rejeição; trava otimista (`@Version`); o histórico gravado em cascata e lido em ordem de `changed_at`; os `CHECK` da `consent_status_history` |
-| `ConsentController` | `@WebMvcTest` com `@Import(SecurityConfig.class)` e `jwt()` com `SCOPE_consents` | Status, `ProblemDetail`, `401`, `403`, validação do corpo, `clientId` vindo do token |
+| `ConsentController` | `@WebMvcTest` com `@Import(ConsentApiSecurityConfig.class)` e `jwt()` com `SCOPE_consents` | Status, `ProblemDetail`, `401`, `403`, validação do corpo, `clientId` vindo do token |
 | `ConsentScopeValidator` | Mockito | Cada regra de 2.4 |
 | `ConsentDecisionCustomizer` | Mockito | Autoriza, recusa, CPF diferente, consentimento já rejeitado |
 | `ConsentPageController` | `@WebMvcTest` com usuário logado (`user("ana")`) | Renderiza as permissões em português, CPF mascarado, erro de CPF diferente |
@@ -739,9 +739,10 @@ Observações:
 | Fluxo completo | `@SpringBootTest(RANDOM_PORT)` + Testcontainers + `RestClient` | `client_credentials` → `POST` → `/authorize` (com login por sessão no teste) → token → introspecção ativa → `DELETE` → introspecção inativa |
 | Cadeias de segurança (PR 4) | `@SpringBootTest` | Discovery, `/login`, `/oauth2/token` e issuer continuam iguais |
 
-O `@WebMvcTest` do `auth-server` precisa de um `@Import` da configuração da
-cadeia 2 (a da API). Como as três ficam na mesma classe, o PR 4 decide se
-separa a cadeia da API numa classe própria para facilitar esse `@Import`.
+O `@WebMvcTest` do `auth-server` importa só a cadeia 2 (a da API), que o PR 4
+separou na classe `ConsentApiSecurityConfig`. Com as três na mesma classe, o
+`@Import` criaria também a cadeia 1, que exige beans do servidor de autorização
+ausentes nesse tipo de teste. O `JwtDecoder` entra como `@MockitoBean`.
 
 ### banco-orion
 
@@ -1143,10 +1144,10 @@ Esperado: as três linhas do caso H2.
 | Risco | Impacto | Como confirmar ou mitigar |
 | --- | --- | --- |
 | Na recusa, o customizador do consentimento talvez não rode antes do SAS lançar `access_denied` | O `REJECTED` pela tela não seria gravado | No PR 8, um teste de integração primeiro. Plano B: o botão **Recusar** faz `POST` numa rota própria, que grava o `REJECTED` e redireciona para o `redirect_uri` com `access_denied` |
-| A autoconfiguração do Boot deixa de criar `JWKSource` e `JwtDecoder` quando declaramos a cadeia do SAS | A cadeia 2 (API) não teria como validar o token | No PR 4, o teste de subida; se faltar, declarar os dois beans |
+| ~~A autoconfiguração do Boot deixa de criar `JWKSource` e `JwtDecoder` quando declaramos a cadeia do SAS~~ **Não aconteceu (PR 4)** | Nenhum: a cadeia 2 (API) valida o token com os beans do Boot | Os dois vêm da `OAuth2AuthorizationServerJwtAutoConfiguration`, que não depende das cadeias. O `SecurityFilterChainsTest` e o `ConsentApiSecurityTest` falham se eles sumirem |
 | As autorizações do SAS ficam em memória | Reiniciar o `auth-server` invalida todos os tokens (a introspecção passa a dizer `active: false`), mas os consentimentos continuam `AUTHORISED` no PostgreSQL | Aceitável na Fase 1; documentar no README. Fase 2: `JdbcOAuth2AuthorizationService` |
 | Consentimento órfão depois de um reinício | O consentimento continua `AUTHORISED`, mas a receptora perdeu o token e o refresh token, e o validador (2.4) só aceita `AWAITING_AUTHORISATION`: ninguém consegue usá-lo, e o `GET` o mostra como válido até a revogação ou a `expirationDateTime` | Fase 1: a receptora revoga o antigo e cria um novo (o script e o README explicam). Fase 2: `JdbcOAuth2AuthorizationService` e uma chave de assinatura fixa, para os tokens sobreviverem ao reinício |
-| Chave de assinatura gerada a cada subida (a confirmar) | Se nenhuma chave estiver configurada, o Spring Boot provavelmente gera um par RSA novo a cada subida, e um JWT assinado antes do reinício deixa de conferir com o JWKS novo, mesmo antes da introspecção | Confirmar no PR 4 com um teste; a chave fixa vai junto com o item acima |
+| Chave de assinatura gerada a cada subida (**confirmado no PR 4**) | Sem chave configurada, o Spring Boot gera um par RSA e um `kid` novos a cada subida. Um JWT assinado antes do reinício deixa de conferir com o JWKS novo, mesmo dentro do prazo e antes da introspecção | Aceitável na Fase 1: depois de reiniciar, a receptora pede um token novo. Confirmado comparando o JWKS de duas subidas. Fase 2: uma `JWKSource` com chave fixa, junto com o item acima |
 | Uma chamada de introspecção por requisição | Latência e dependência forte do `auth-server` | Aceitável na Fase 1. Fase 2: cache curto no banco, medindo o efeito na revogação |
 | Qualquer client autenticado pode introspectar qualquer token no SAS | A receptora poderia introspectar tokens | Aceitável na Fase 1; registrar como ponto de evolução |
 | Expiração calculada na leitura | Consentimentos que ninguém lê ficam com o status antigo no banco | Aceitável: o estado lido é sempre o certo. Relatórios futuros precisam aplicar a mesma regra |
