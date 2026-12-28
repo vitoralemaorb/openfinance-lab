@@ -1,0 +1,112 @@
+package io.github.vitoralemaorb.authserver.consent;
+
+import io.github.vitoralemaorb.authserver.TestcontainersConfiguration;
+import io.github.vitoralemaorb.authserver.consent.CreateConsentRequest.CreateConsentData;
+import io.github.vitoralemaorb.authserver.consent.CreateConsentRequest.Document;
+import io.github.vitoralemaorb.authserver.consent.CreateConsentRequest.LoggedUser;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * O que o Mockito não enxerga: se o ConsentService grava mesmo no PostgreSQL.
+ */
+@DataJpaTest
+@Import({TestcontainersConfiguration.class, ConsentService.class})
+// Desliga a transação do teste: só a do service vale, como na aplicação. Com a do teste por fora,
+// um readOnly no service passaria despercebido.
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+class ConsentServicePersistenceTest {
+
+    private static final String FINANCE_HUB = "finance-hub";
+    private static final Instant NOW = Instant.parse("2026-12-22T14:00:00Z");
+    private static final Instant IN_SIX_MONTHS = Instant.parse("2027-06-22T14:00:00Z");
+
+    @Autowired
+    private ConsentService consentService;
+
+    @Autowired
+    private ConsentRepository consentRepository;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    // Sem a transação do teste, nada é desfeito sozinho.
+    @AfterEach
+    void cleanUp() {
+        jdbc.update("DELETE FROM consent_status_history");
+        jdbc.update("DELETE FROM consent_permission");
+        jdbc.update("DELETE FROM consent");
+    }
+
+    @Test
+    @DisplayName("C11 e H1: grava o consentimento de um CPF sem usuário e abre o histórico")
+    void savesTheConsentOfACpfWithoutAUser() {
+        CreateConsentRequest request = new CreateConsentRequest(new CreateConsentData(
+                new LoggedUser(new Document("11122233344", "CPF")),
+                Set.of(ConsentPermission.ACCOUNTS_READ), IN_SIX_MONTHS));
+
+        String urn = consentService.create(FINANCE_HUB, request).data().consentId();
+
+        UUID id = ConsentUrn.parse(urn).orElseThrow();
+        assertThat(consentRow(id)).containsEntry("status", "AWAITING_AUTHORISATION")
+                .containsEntry("client_id", FINANCE_HUB);
+        assertThat(historyOf(id)).containsExactly("null -> AWAITING_AUTHORISATION (TPP)");
+    }
+
+    @Test
+    @DisplayName("G4 e H3: a expiração descoberta na leitura fica gravada, com uma linha no histórico")
+    void savesTheExpirationFoundWhenReading() {
+        UUID id = consentRepository.save(new Consent(FINANCE_HUB, "52998224725",
+                Set.of(ConsentPermission.ACCOUNTS_READ), IN_SIX_MONTHS, NOW.minus(Duration.ofMinutes(61)))).getId();
+
+        consentService.find(FINANCE_HUB, ConsentUrn.of(id));
+        consentService.find(FINANCE_HUB, ConsentUrn.of(id)); // a segunda leitura não acrescenta nada
+
+        assertThat(consentRow(id)).containsEntry("status", "REJECTED")
+                .containsEntry("rejection_reason", "CONSENT_EXPIRED");
+        assertThat(historyOf(id)).containsExactly(
+                "null -> AWAITING_AUTHORISATION (TPP)",
+                "AWAITING_AUTHORISATION -> REJECTED (ASPSP)");
+    }
+
+    // SQL direto: mostra o que está no banco, e não na memória do Hibernate.
+    private Map<String, Object> consentRow(UUID id) {
+        return jdbc.queryForMap("SELECT client_id, status, rejection_reason FROM consent WHERE id = ?", id);
+    }
+
+    private List<String> historyOf(UUID id) {
+        return jdbc.query("SELECT from_status, to_status, changed_by FROM consent_status_history "
+                        + "WHERE consent_id = ? ORDER BY changed_at",
+                (row, index) -> row.getString("from_status") + " -> " + row.getString("to_status")
+                        + " (" + row.getString("changed_by") + ")", id);
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class FixedClockConfiguration {
+
+        @Bean
+        Clock clock() {
+            return Clock.fixed(NOW, ZoneOffset.UTC);
+        }
+    }
+}

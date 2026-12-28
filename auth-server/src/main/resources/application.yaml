@@ -39,6 +39,8 @@ spring:
               authorization-grant-types:
                 - authorization_code
                 - refresh_token
+                # A receptora em nome dela mesma, sem cliente: cria e consulta consentimentos.
+                - client_credentials
               redirect-uris:
                 - http://127.0.0.1:8090/authorized
               scopes:
@@ -46,5 +48,7 @@ spring:
                 - accounts
                 - balances
                 - transactions
+                # Só para a API de consentimentos, com o client_credentials.
+                - consents
             require-authorization-consent: true
             require-proof-key: true

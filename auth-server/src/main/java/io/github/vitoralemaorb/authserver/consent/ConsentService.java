@@ -1,0 +1,94 @@
+package io.github.vitoralemaorb.authserver.consent;
+
+import io.github.vitoralemaorb.authserver.consent.CreateConsentRequest.CreateConsentData;
+import io.github.vitoralemaorb.authserver.consent.CreateConsentRequest.Document;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+@Service
+public class ConsentService {
+
+    private static final int MAX_MONTHS = 12;
+    private static final String CPF_DOCUMENT = "CPF";
+    private static final Pattern CPF_FORMAT = Pattern.compile("[0-9]{11}");
+
+    private final ConsentRepository consentRepository;
+    private final Clock clock;
+
+    public ConsentService(ConsentRepository consentRepository, Clock clock) {
+        this.consentRepository = consentRepository;
+        this.clock = clock;
+    }
+
+    // O clientId vem do token, e não do corpo: uma receptora não cria consentimento em nome de outra.
+    @Transactional
+    public ConsentResponse create(String clientId, CreateConsentRequest request) {
+        Instant now = clock.instant();
+        CreateConsentData data = request.data();
+        Document document = data.loggedUser().document();
+
+        // Não confere se o CPF tem usuário: a resposta revelaria quem é cliente.
+        validateCpf(document);
+        validatePermissions(data.permissions());
+        validateExpiration(data.expirationDateTime(), now);
+
+        Consent consent = new Consent(clientId, document.identification(), data.permissions(),
+                data.expirationDateTime(), now);
+        return ConsentResponse.from(consentRepository.save(consent));
+    }
+
+    // Sem readOnly: esta leitura pode gravar a expiração. Sem save: dentro da transação,
+    // o Hibernate percebe a mudança e a grava no commit.
+    @Transactional
+    public ConsentResponse find(String clientId, String consentId) {
+        Consent consent = findConsent(clientId, consentId);
+        consent.expireIfNeeded(clock.instant());
+        return ConsentResponse.from(consent);
+    }
+
+    // O consentimento só é encontrado se for do client. Se não for, é como se não existisse: 404.
+    private Consent findConsent(String clientId, String consentId) {
+        return ConsentUrn.parse(consentId)
+                .flatMap(consentRepository::findById)
+                .filter(consent -> consent.belongsTo(clientId))
+                .orElseThrow(() -> new ConsentNotFoundException(consentId));
+    }
+
+    private static void validateCpf(Document document) {
+        if (!CPF_DOCUMENT.equals(document.rel())) {
+            throw new InvalidConsentException(ConsentErrorCode.ERRO_NAO_MAPEADO,
+                    "O tipo do documento (rel) precisa ser CPF.");
+        }
+        if (!CPF_FORMAT.matcher(document.identification()).matches()) {
+            throw new InvalidConsentException(ConsentErrorCode.ERRO_NAO_MAPEADO,
+                    "O CPF precisa ter 11 dígitos, sem pontos nem traço.");
+        }
+    }
+
+    // Todas as outras permissões dependem da ACCOUNTS_READ: sem listar as contas, não há o que consultar.
+    private static void validatePermissions(Set<ConsentPermission> permissions) {
+        if (!permissions.contains(ConsentPermission.ACCOUNTS_READ)) {
+            throw new InvalidConsentException(ConsentErrorCode.COMBINACAO_PERMISSOES_INCORRETA,
+                    "As permissões de saldo e de transações exigem também a ACCOUNTS_READ.");
+        }
+    }
+
+    private static void validateExpiration(Instant expirationDateTime, Instant now) {
+        if (!expirationDateTime.isAfter(now)) {
+            throw new InvalidConsentException(ConsentErrorCode.DATA_EXPIRACAO_INVALIDA,
+                    "A data de expiração precisa estar no futuro.");
+        }
+        // O Instant não sabe somar meses, que têm tamanhos diferentes: a conta passa pelo calendário em UTC.
+        Instant limit = now.atOffset(ZoneOffset.UTC).plusMonths(MAX_MONTHS).toInstant();
+        if (expirationDateTime.isAfter(limit)) {
+            throw new InvalidConsentException(ConsentErrorCode.DATA_EXPIRACAO_INVALIDA,
+                    "A data de expiração não pode passar de " + MAX_MONTHS + " meses.");
+        }
+    }
+}

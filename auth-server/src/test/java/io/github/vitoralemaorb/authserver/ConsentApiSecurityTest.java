@@ -51,9 +51,9 @@ class ConsentApiSecurityTest {
     }
 
     @Test
-    @DisplayName("Deixa passar o token com o escopo consents (404: a rota ainda não existe)")
+    @DisplayName("Deixa passar o token com o escopo consents (400: passou da segurança e falta o corpo)")
     void letsTheConsentsScopeThrough() {
-        assertThat(postConsent(tokenWithScope("consents"))).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(postConsent(tokenWithScope("consents"))).isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
     private HttpStatusCode postConsent(String token) {
@@ -73,6 +73,7 @@ class ConsentApiSecurityTest {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .subject("finance-hub")
+                .audience(List.of("finance-hub"))
                 .issuedAt(now)
                 .expiresAt(now.plusSeconds(60))
                 .claim("scope", List.of(scope))
