@@ -339,6 +339,7 @@ A API de consentimentos usa `ProblemDetail` (RFC 9457), como o banco.
 | Sem token ou token inválido | `401` |
 | Token sem o escopo `consents` | `403` |
 | Consentimento não existe, é de outro client ou o id não é uma URN válida | `404` |
+| Duas requisições mudaram o mesmo consentimento ao mesmo tempo (`@Version`); a segunda recebe o erro e pode tentar de novo | `409` |
 | Regra de negócio: data no passado, mais de 12 meses, agrupamento de permissões, CPF inválido, revogar um `REJECTED` | `422` |
 
 O consentimento de outro client responde `404`, e não `403`, pelo mesmo
@@ -351,8 +352,12 @@ do `ProblemDetail`:
 | --- | --- |
 | `DELETE` de um consentimento `REJECTED` | `CONSENTIMENTO_EM_STATUS_REJEITADO` |
 | Agrupamento de permissões errado (2.6) | `COMBINACAO_PERMISSOES_INCORRETA` |
+| Expiração no passado ou além de 12 meses | `DATA_EXPIRACAO_INVALIDA` |
+| CPF inválido ou `rel` diferente de `CPF` | `ERRO_NAO_MAPEADO` |
 
-Os códigos dos outros `422` (datas e CPF) ficam para conferir no PR 5.
+Conferido em 2026-12-25 no swagger oficial de consentimento, v3.3.1. O
+oficial não tem um código para o CPF: o `ERRO_NAO_MAPEADO` é o que ele manda
+usar quando não há um código específico, e o `detail` explica o motivo.
 
 ### 2.13 Histórico dos estados
 
@@ -1150,6 +1155,7 @@ Esperado: as três linhas do caso H2.
 | Chave de assinatura gerada a cada subida (**confirmado no PR 4**) | Sem chave configurada, o Spring Boot gera um par RSA e um `kid` novos a cada subida. Um JWT assinado antes do reinício deixa de conferir com o JWKS novo, mesmo dentro do prazo e antes da introspecção | Aceitável na Fase 1: depois de reiniciar, a receptora pede um token novo. Confirmado comparando o JWKS de duas subidas. Fase 2: uma `JWKSource` com chave fixa, junto com o item acima |
 | Uma chamada de introspecção por requisição | Latência e dependência forte do `auth-server` | Aceitável na Fase 1. Fase 2: cache curto no banco, medindo o efeito na revogação |
 | Qualquer client autenticado pode introspectar qualquer token no SAS | A receptora poderia introspectar tokens | Aceitável na Fase 1; registrar como ponto de evolução |
+| O `history` do `Consent` é `LAZY`, e o `open-in-view` é `false` | Fora de uma transação, a entidade está desconectada do banco: uma transição lança `LazyInitializationException` ao acrescentar a linha do histórico, e o novo status não seria gravado | Toda transição acontece dentro de uma transação: método `@Transactional` no service, que carrega o `Consent` com `findById` ali dentro. Vale também para a leitura, porque o `expireIfNeeded` pode mudar o status |
 | Expiração calculada na leitura | Consentimentos que ninguém lê ficam com o status antigo no banco | Aceitável: o estado lido é sempre o certo. Relatórios futuros precisam aplicar a mesma regra |
 | A mudança de `jwt()` para `opaqueToken()` mexe em todos os testes do controller do banco | PR 11 maior | O PR 11 é só isso |
 | `B5`: o que exatamente o banco responde quando a introspecção falha (`401` ou `500`) | Mensagem confusa para a receptora | Medir no PR 11; se for `500`, tratar e responder `503` em `ProblemDetail` |
