@@ -22,6 +22,7 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -91,6 +92,18 @@ class ConsentControllerTest {
     void returnsForbiddenWithoutTheConsentsScope() {
         assertThat(mvc.post().uri(CONSENTS_URL).with(token("ana", "accounts"))
                 .contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
+                .hasStatus(HttpStatus.FORBIDDEN);
+        then(consentService).shouldHaveNoInteractions();
+    }
+
+    // O escopo está certo, mas o token é da Ana (sub = ana), e não da receptora (sub = aud = finance-hub).
+    @Test
+    @DisplayName("C12: responde 403 para o token de uma usuária, mesmo com o escopo consents")
+    void returnsForbiddenForAUserTokenWithTheConsentsScope() {
+        assertThat(mvc.post().uri(CONSENTS_URL).with(token("ana", "consents"))
+                .contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
+                .hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(mvc.get().uri(CONSENT_URL, URN).with(token("ana", "consents")))
                 .hasStatus(HttpStatus.FORBIDDEN);
         then(consentService).shouldHaveNoInteractions();
     }
@@ -193,7 +206,8 @@ class ConsentControllerTest {
     }
 
     private static JwtRequestPostProcessor token(String subject, String scope) {
-        return jwt().jwt(token -> token.subject(subject)).authorities(new SimpleGrantedAuthority("SCOPE_" + scope));
+        return jwt().jwt(token -> token.subject(subject).audience(List.of(FINANCE_HUB)))
+                .authorities(new SimpleGrantedAuthority("SCOPE_" + scope));
     }
 
     private static Consent consent() {

@@ -127,6 +127,22 @@ todas as transmissoras. O README já declara que a infraestrutura regulatória
 **Decisão: A.** O client `finance-hub` ganha o grant `client_credentials` e
 o escopo `consents`.
 
+**A API só aceita o token da própria receptora.** O escopo é cadastrado no
+client, e não em cada grant: pelo `authorization_code`, a Ana também consegue
+um token com `consents`. Como o `clientId` vem do `sub` (3.4), esse token
+criaria um consentimento com `client_id = ana`. Por isso a cadeia 2 (2.10)
+exige também que o `sub` esteja no `aud`:
+
+| Token | `sub` | `aud` | Resposta |
+| --- | --- | --- | --- |
+| Da receptora (`client_credentials`) | `finance-hub` | `finance-hub` | segue |
+| De uma usuária (`authorization_code`) | `ana` | `finance-hub` | `403` |
+
+O critério não é a presença do `cpf` porque ele falharia aberto: se o claim
+deixasse de ir no token, a API aceitaria a usuária. Com `sub` e `aud`, a falta
+de um dos dois recusa. A regra fica na cadeia, e não no controller, para valer
+em toda rota da API.
+
 ### 2.4 Como o `/oauth2/authorize` sabe de qual consentimento se trata
 
 | Opção | Prós | Contras |
@@ -313,7 +329,8 @@ cadeias, na ordem:
    decorada. Sem login, redireciona para `/login`.
 2. **`@Order(2)` API de consentimentos:** `securityMatcher("/open-banking/**")`,
    `oauth2ResourceServer(jwt)` validando com as chaves do próprio
-   `auth-server`, `SCOPE_consents`, sem sessão e sem CSRF.
+   `auth-server`, `SCOPE_consents`, só o token da própria receptora (2.3), sem
+   sessão e sem CSRF.
 3. **`@Order(3)` padrão:** `formLogin`, tudo autenticado.
 
 Esse refatoramento entra **sozinho, num PR sem mudança de comportamento**
@@ -337,7 +354,7 @@ A API de consentimentos usa `ProblemDetail` (RFC 9457), como o banco.
 | --- | --- |
 | JSON malformado ou campo obrigatório ausente | `400` |
 | Sem token ou token inválido | `401` |
-| Token sem o escopo `consents` | `403` |
+| Token sem o escopo `consents`, ou de uma usuária (2.3) | `403` |
 | Consentimento não existe, é de outro client ou o id não é uma URN válida | `404` |
 | Duas requisições mudaram o mesmo consentimento ao mesmo tempo (`@Version`); a segunda recebe o erro e pode tentar de novo | `409` |
 | Regra de negócio: data no passado, mais de 12 meses, agrupamento de permissões, CPF inválido, revogar um `REJECTED` | `422` |
@@ -817,6 +834,11 @@ ausentes nesse tipo de teste. O `JwtDecoder` entra como `@MockitoBean`.
 - **Quando** envia o `POST`
 - **Então** responde `201` (não revela quem é cliente); a autorização é que vai falhar
 
+**C12. Token de uma usuária com o escopo `consents`**
+- **Dado** um token `authorization_code` da Ana (`sub = ana`, `aud = finance-hub`) com o escopo `consents`
+- **Quando** envia o `POST` ou o `GET`
+- **Então** responde `403`, e nada é gravado (2.3)
+
 ### 6.2 Consulta (`GET /consents/{consentId}`)
 
 **G1. Consulta o próprio consentimento**
@@ -1156,6 +1178,7 @@ Esperado: as três linhas do caso H2.
 | Uma chamada de introspecção por requisição | Latência e dependência forte do `auth-server` | Aceitável na Fase 1. Fase 2: cache curto no banco, medindo o efeito na revogação |
 | Qualquer client autenticado pode introspectar qualquer token no SAS | A receptora poderia introspectar tokens | Aceitável na Fase 1; registrar como ponto de evolução |
 | O `history` do `Consent` é `LAZY`, e o `open-in-view` é `false` | Fora de uma transação, a entidade está desconectada do banco: uma transição lança `LazyInitializationException` ao acrescentar a linha do histórico, e o novo status não seria gravado | Toda transição acontece dentro de uma transação: método `@Transactional` no service, que carrega o `Consent` com `findById` ali dentro. Vale também para a leitura, porque o `expireIfNeeded` pode mudar o status |
+| Usuária com o login igual ao id de um client (`finance-hub`) | O token dela teria `sub` igual ao `aud` e passaria pela regra de 2.3 | Não acontece na Fase 1: não há cadastro, e a única usuária criada é a `ana`. Se houver cadastro, recusar logins iguais ao id de um client |
 | Expiração calculada na leitura | Consentimentos que ninguém lê ficam com o status antigo no banco | Aceitável: o estado lido é sempre o certo. Relatórios futuros precisam aplicar a mesma regra |
 | A mudança de `jwt()` para `opaqueToken()` mexe em todos os testes do controller do banco | PR 11 maior | O PR 11 é só isso |
 | `B5`: o que exatamente o banco responde quando a introspecção falha (`401` ou `500`) | Mensagem confusa para a receptora | Medir no PR 11; se for `500`, tratar e responder `503` em `ProblemDetail` |

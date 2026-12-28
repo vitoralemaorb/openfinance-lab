@@ -73,6 +73,7 @@ class ConsentApiSecurityTest {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .subject("finance-hub")
+                .audience(List.of("finance-hub"))
                 .issuedAt(now)
                 .expiresAt(now.plusSeconds(60))
                 .claim("scope", List.of(scope))
