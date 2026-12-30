@@ -1,5 +1,6 @@
 package io.github.vitoralemaorb.authserver.config;
 
+import io.github.vitoralemaorb.authserver.consent.ConsentDecisionCustomizer;
 import io.github.vitoralemaorb.authserver.consent.ConsentScopeValidator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -12,6 +13,7 @@ import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationValidator;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationConsentAuthenticationProvider;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
@@ -30,7 +32,8 @@ public class SecurityConfig {
     @Bean
     @Order(1)
     SecurityFilterChain authorizationServerSecurityFilterChain(HttpSecurity http,
-                                                               ConsentScopeValidator consentScopeValidator) {
+                                                               ConsentScopeValidator consentScopeValidator,
+                                                               ConsentDecisionCustomizer consentDecisionCustomizer) {
         // Só o navegador (text/html) vai para o /login; os outros recebem o erro direto.
         MediaTypeRequestMatcher browser = new MediaTypeRequestMatcher(MediaType.TEXT_HTML);
         browser.setIgnoredMediaTypes(Set.of(MediaType.ALL));
@@ -41,8 +44,11 @@ public class SecurityConfig {
                     // Sem o OIDC, não há id_token, /userinfo nem o discovery do OpenID.
                     server.oidc(Customizer.withDefaults());
                     // O pedido de autorização passa a exigir um consentimento.
-                    server.authorizationEndpoint(endpoint -> endpoint.authenticationProviders(
-                            providers -> useConsentScopeValidator(providers, consentScopeValidator)));
+                    server.authorizationEndpoint(endpoint -> endpoint
+                            // A nossa tela (ConsentPageController), no lugar da padrão com caixas.
+                            .consentPage("/oauth2/consent")
+                            .authenticationProviders(providers -> useConsentRules(
+                                    providers, consentScopeValidator, consentDecisionCustomizer)));
                 })
                 .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
                 // O /userinfo recebe o access token que este mesmo servidor emitiu.
@@ -53,15 +59,19 @@ public class SecurityConfig {
         return http.build();
     }
 
-    // Troca só a conferência dos escopos. A do redirect_uri continua a padrão e vem antes:
+    // No pedido, troca só a conferência dos escopos. A do redirect_uri continua a padrão e vem antes:
     // um erro nunca é redirecionado para um endereço que não foi conferido.
-    private static void useConsentScopeValidator(List<AuthenticationProvider> providers,
-                                                 ConsentScopeValidator consentScopeValidator) {
+    // No clique da cliente, grava a decisão no consentimento.
+    private static void useConsentRules(List<AuthenticationProvider> providers,
+                                        ConsentScopeValidator consentScopeValidator,
+                                        ConsentDecisionCustomizer consentDecisionCustomizer) {
         for (AuthenticationProvider provider : providers) {
             if (provider instanceof OAuth2AuthorizationCodeRequestAuthenticationProvider codeRequestProvider) {
                 codeRequestProvider.setAuthenticationValidator(
                         OAuth2AuthorizationCodeRequestAuthenticationValidator.DEFAULT_REDIRECT_URI_VALIDATOR
                                 .andThen(consentScopeValidator));
+            } else if (provider instanceof OAuth2AuthorizationConsentAuthenticationProvider consentProvider) {
+                consentProvider.setAuthorizationConsentCustomizer(consentDecisionCustomizer);
             }
         }
     }

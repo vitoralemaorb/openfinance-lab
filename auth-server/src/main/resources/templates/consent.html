@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${errorTitle} ?: 'Autorizar o compartilhamento'">Autorizar o compartilhamento</title>
+    <style>
+        body { margin: 0; background: #f4f1f6; color: #2b2130; font-family: system-ui, sans-serif; line-height: 1.5; }
+        main { box-sizing: border-box; max-width: 30rem; margin: 3rem auto; padding: 2rem; background: #fff; border-top: 4px solid #4a2564; border-radius: 8px; }
+        h1 { margin-top: 0; font-size: 1.4rem; line-height: 1.3; }
+        dt { margin-top: 1rem; color: #655a6b; font-size: .875rem; }
+        dd { margin: 0; }
+        ul { margin: 0; padding-left: 1.25rem; }
+        .actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 2rem; }
+        .actions form { flex: 1; }
+        button { width: 100%; padding: .75rem; border: 1px solid #4a2564; border-radius: 6px; background: #fff; color: #4a2564; font: inherit; cursor: pointer; }
+        button.primary { background: #4a2564; color: #fff; }
+        button:focus-visible { outline: 3px solid #ea5b0c; outline-offset: 2px; }
+    </style>
+</head>
+<body>
+<!-- Erro: sem botões, não há o que decidir. -->
+<main th:if="${errorTitle}">
+    <h1 th:text="${errorTitle}">Este pedido não está mais disponível</h1>
+    <p th:text="${errorMessage}">Volte ao aplicativo e comece de novo.</p>
+</main>
+
+<main th:unless="${errorTitle}">
+    <h1><span th:text="${clientName}">Finance Hub</span> quer acessar os seus dados</h1>
+    <p>Confira o pedido antes de decidir. Você autoriza ou recusa o pedido inteiro.</p>
+
+    <dl>
+        <dt>Dados compartilhados</dt>
+        <dd>
+            <ul>
+                <li th:each="permission : ${permissions}" th:text="${permission}">Saldos</li>
+            </ul>
+        </dd>
+        <dt>Válido até</dt>
+        <dd><span th:text="${expiration}">30/06/2027 às 20:59</span> (horário de Brasília)</dd>
+        <dt>Seu CPF</dt>
+        <dd th:text="${cpf}">529.***.***-25</dd>
+    </dl>
+
+    <!-- Dois formulários para o mesmo endereço: o de recusar não leva nenhum escopo. -->
+    <div class="actions">
+        <form method="post" th:action="@{/oauth2/authorize}">
+            <input type="hidden" name="client_id" th:value="${clientId}">
+            <input type="hidden" name="state" th:value="${state}">
+            <button type="submit">Recusar</button>
+        </form>
+        <form method="post" th:action="@{/oauth2/authorize}">
+            <input type="hidden" name="client_id" th:value="${clientId}">
+            <input type="hidden" name="state" th:value="${state}">
+            <input type="hidden" name="scope" th:each="scope : ${scopes}" th:value="${scope}">
+            <button type="submit" class="primary">Autorizar</button>
+        </form>
+    </div>
+</main>
+</body>
+</html>

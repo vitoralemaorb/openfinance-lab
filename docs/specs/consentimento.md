@@ -201,6 +201,14 @@ quem decide é o SAS. Por isso há duas peças:
 A conferência no `POST` é a que vale: alguém pode montar o `POST` sem passar
 pela tela. A da tela é para a cliente ver um erro claro.
 
+**Como o customizador reconhece a recusa:** ele olha só os escopos que vieram
+no clique, e nunca a soma que o SAS faz com os já aprovados (seção 8). É tudo ou
+nada: se faltar algum escopo do pedido (o `openid` não conta), é recusa. Quando a
+decisão não é aceita, ele apaga os escopos, e o próprio SAS responde
+`access_denied`. Isso vale também para um consentimento já decidido ou mudado ao
+mesmo tempo, que fica como está, e para um vencido, que fica gravado como
+`REJECTED` com `CONSENT_EXPIRED`.
+
 **Thymeleaf** (`spring-boot-starter-thymeleaf`) é dependência nova: só entra
 depois da página no Notion.
 
@@ -1182,8 +1190,8 @@ Esperado: as três linhas do caso H2.
 
 | Risco | Impacto | Como confirmar ou mitigar |
 | --- | --- | --- |
-| Na recusa, o customizador do consentimento talvez não rode antes do SAS lançar `access_denied` | O `REJECTED` pela tela não seria gravado | No PR 8, um teste de integração primeiro. Plano B: o botão **Recusar** faz `POST` numa rota própria, que grava o `REJECTED` e redireciona para o `redirect_uri` com `access_denied` |
-| O SAS lembra, em memória, os escopos que a cliente já aprovou, e os soma aos do `POST` | Na segunda autorização da Ana, uma recusa (nenhum escopo enviado) não vira `access_denied`: o `accounts` lembrado basta para sair um code | No PR 8, o customizador não pode depender só dos escopos enviados. Testar a recusa depois de uma autorização anterior |
+| ~~Na recusa, o customizador do consentimento talvez não rode antes do SAS lançar `access_denied`~~ **Não aconteceu (PR 8)** | Nenhum: o `REJECTED` é gravado, e o `access_denied` vem depois | O plano B (uma rota própria para o botão **Recusar**) não foi necessário. O `ConsentDecisionFlowTest` falha se isso mudar |
+| O SAS lembra, em memória, os escopos que a cliente já aprovou, e os soma aos do `POST` (**confirmado no PR 8**) | Na segunda autorização da Ana, uma recusa (nenhum escopo enviado) virava um code, e não `access_denied` | Resolvido no `ConsentDecisionCustomizer`: ele olha só o que veio no clique e, na recusa, apaga os escopos somados (2.5). O `ConsentDecisionFlowTest` cobre a recusa depois de uma autorização |
 | ~~A autoconfiguração do Boot deixa de criar `JWKSource` e `JwtDecoder` quando declaramos a cadeia do SAS~~ **Não aconteceu (PR 4)** | Nenhum: a cadeia 2 (API) valida o token com os beans do Boot | Os dois vêm da `OAuth2AuthorizationServerJwtAutoConfiguration`, que não depende das cadeias. O `SecurityFilterChainsTest` e o `ConsentApiSecurityTest` falham se eles sumirem |
 | As autorizações do SAS ficam em memória | Reiniciar o `auth-server` invalida todos os tokens (a introspecção passa a dizer `active: false`), mas os consentimentos continuam `AUTHORISED` no PostgreSQL | Aceitável na Fase 1; documentar no README. Fase 2: `JdbcOAuth2AuthorizationService` |
 | Consentimento órfão depois de um reinício | O consentimento continua `AUTHORISED`, mas a receptora perdeu o token e o refresh token, e o validador (2.4) só aceita `AWAITING_AUTHORISATION`: ninguém consegue usá-lo, e o `GET` o mostra como válido até a revogação ou a `expirationDateTime` | Fase 1: a receptora revoga o antigo e cria um novo (o script e o README explicam). Fase 2: `JdbcOAuth2AuthorizationService` e uma chave de assinatura fixa, para os tokens sobreviverem ao reinício |
@@ -1236,7 +1244,8 @@ Esperado: as três linhas do caso H2.
      padrão, documentada como tal, e entraria como campo novo opcional, sem
      mudar a versão da API (`docs/VERSIONAMENTO.md`, seção 3).
 
-   Decidir antes do PR 8 (tela), que é onde a finalidade apareceria.
+   A tela do PR 8 saiu sem a finalidade. O campo `purpose` pode entrar depois,
+   porque seria opcional.
 9. **Expor o histórico pela API.** Na Fase 3, o `ai-gateway` vai precisar
    provar que o consentimento valia no momento de cada acesso. Opções: uma
    rota interna de auditoria no `auth-server`, ou eventos de mudança de

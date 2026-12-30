@@ -78,7 +78,7 @@ No Windows, com o auth-server no ar, o script cria um consentimento, faz o fluxo
 powershell -ExecutionPolicy Bypass -File scripts\obter-token.ps1
 ```
 
-1. O navegador abre: entre como `ana` e marque todos os escopos, inclusive o `consent:`.
+1. O navegador abre: entre como `ana`, confira os dados do pedido e clique em **Autorizar**. Em **Recusar**, a receptora recebe `access_denied`, e nenhum token é emitido.
 2. No final, ele mostra um erro de conexão. É esperado: o `finance-hub` (porta 8090) ainda não existe.
 3. Copie a URL da barra de endereço, cole no terminal e use o token no **Authorize** do Swagger.
 

@@ -136,7 +136,7 @@ $authorizeUrl = "$authServer/oauth2/authorize?response_type=code" +
     "&code_challenge=$codeChallenge" +
     '&code_challenge_method=S256'
 
-Write-Host 'Abrindo o navegador. Entre como ana e marque todos os escopos, inclusive o consent:.'
+Write-Host 'Abrindo o navegador. Entre como ana, confira os dados do pedido e clique em Autorizar.'
 Write-Host 'No final, o navegador mostra um erro de conexão: é esperado, nada roda na porta 8090 ainda.'
 Start-Process $authorizeUrl
 
