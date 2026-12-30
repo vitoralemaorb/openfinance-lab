@@ -68,7 +68,7 @@ public class ConsentScopeValidator implements Consumer<OAuth2AuthorizationCodeRe
     }
 
     // O id do único consent: da lista. Vazio se não houver nenhum ou se houver mais de um.
-    static Optional<String> findConsentId(Set<String> scopes) {
+    public static Optional<String> findConsentId(Set<String> scopes) {
         List<String> consentScopes = scopes.stream()
                 .filter(scope -> scope.startsWith(CONSENT_SCOPE_PREFIX))
                 .toList();

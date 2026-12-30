@@ -352,7 +352,8 @@ Esse refatoramento entra **sozinho, num PR sem mudança de comportamento**
 
 O SAS procura **um único** bean `OAuth2TokenCustomizer<JwtEncodingContext>`.
 Com dois `@Component` (o `CpfClaimCustomizer` e o novo
-`ConsentClaimCustomizer`), ele não sabe qual usar e a aplicação não sobe.
+`ConsentClaimCustomizer`), ele não sabe qual usar e ignora os dois, sem avisar:
+a aplicação sobe, mas o token sai sem `cpf` e sem `consent_id`.
 
 **Decisão:** os dois deixam de ser `@Component`, e uma classe
 `TokenCustomizerConfig` registra um único bean que chama os dois, em ordem.
