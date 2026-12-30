@@ -211,6 +211,60 @@ class ConsentServiceTest {
         assertThat(consent.getStatus()).isEqualTo(ConsentStatus.AWAITING_AUTHORISATION);
     }
 
+    @Test
+    @DisplayName("Devolve os escopos das permissões de um consentimento que aguarda a cliente")
+    void findsTheScopesOfAnAwaitingConsent() {
+        Consent consent = withId(new Consent(FINANCE_HUB, ANA_CPF,
+                Set.of(ACCOUNTS_READ, ACCOUNTS_BALANCES_READ), IN_SIX_MONTHS, NOW));
+        given(consentRepository.findById(ID)).willReturn(Optional.of(consent));
+
+        assertThat(consentService.findScopesToAuthorise(FINANCE_HUB, URN))
+                .hasValue(Set.of("accounts", "balances"));
+    }
+
+    @Test
+    @DisplayName("A4: não há escopos a autorizar se o consentimento não existe ou a URN é inválida")
+    void findsNoScopesForAnUnknownConsent() {
+        given(consentRepository.findById(ID)).willReturn(Optional.empty());
+
+        assertThat(consentService.findScopesToAuthorise(FINANCE_HUB, URN)).isEmpty();
+        assertThat(consentService.findScopesToAuthorise(FINANCE_HUB, "abc")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A4: não há escopos a autorizar no consentimento de outro client, que nem expira")
+    void findsNoScopesForTheConsentOfAnotherClient() {
+        Consent overdue = consentCreatedAt(NOW.minus(Duration.ofMinutes(61)));
+        given(consentRepository.findById(ID)).willReturn(Optional.of(overdue));
+
+        assertThat(consentService.findScopesToAuthorise("outro-client", URN)).isEmpty();
+        assertThat(overdue.getStatus()).isEqualTo(ConsentStatus.AWAITING_AUTHORISATION);
+    }
+
+    @Test
+    @DisplayName("A4: não há escopos a autorizar num consentimento já autorizado ou rejeitado")
+    void findsNoScopesForADecidedConsent() {
+        Consent consent = consentCreatedAt(NOW);
+        given(consentRepository.findById(ID)).willReturn(Optional.of(consent));
+
+        consent.authorise(NOW);
+        assertThat(consentService.findScopesToAuthorise(FINANCE_HUB, URN)).isEmpty();
+
+        consent.revoke(NOW);
+        assertThat(consentService.findScopesToAuthorise(FINANCE_HUB, URN)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A4: não há escopos a autorizar num consentimento vencido, que vira REJECTED")
+    void findsNoScopesForAnOverdueConsent() {
+        Consent overdue = consentCreatedAt(NOW.minus(Duration.ofMinutes(61)));
+        given(consentRepository.findById(ID)).willReturn(Optional.of(overdue));
+
+        assertThat(consentService.findScopesToAuthorise(FINANCE_HUB, URN)).isEmpty();
+        assertThat(overdue.getStatus()).isEqualTo(ConsentStatus.REJECTED);
+        assertThat(overdue.getRejectionReason()).isEqualTo(RejectionReason.CONSENT_EXPIRED);
+    }
+
     private void assertRejected(CreateConsentRequest request, ConsentErrorCode code) {
         assertThatThrownBy(() -> consentService.create(FINANCE_HUB, request))
                 .isInstanceOfSatisfying(InvalidConsentException.class, ex -> assertThat(ex.getCode()).isEqualTo(code));

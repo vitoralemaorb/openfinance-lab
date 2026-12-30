@@ -128,10 +128,11 @@ todas as transmissoras. O README já declara que a infraestrutura regulatória
 o escopo `consents`.
 
 **A API só aceita o token da própria receptora.** O escopo é cadastrado no
-client, e não em cada grant: pelo `authorization_code`, a Ana também consegue
-um token com `consents`. Como o `clientId` vem do `sub` (3.4), esse token
-criaria um consentimento com `client_id = ana`. Por isso a cadeia 2 (2.10)
-exige também que o `sub` esteja no `aud`:
+client, e não em cada grant: até o PR 7, a Ana também conseguia um token com
+`consents` pelo `authorization_code`. O validador (2.4) fecha esse caminho, e a
+regra abaixo continua valendo por si, sem depender dele. Como o `clientId`
+vem do `sub` (3.4), esse token criaria um consentimento com `client_id = ana`.
+Por isso a cadeia 2 (2.10) exige também que o `sub` esteja no `aud`:
 
 | Token | `sub` | `aud` | Resposta |
 | --- | --- | --- | --- |
@@ -160,10 +161,13 @@ exatamente um `consent:{consentId}` e confere o consentimento:
 - os escopos de dados pedidos são **exatamente** os que as permissões do
   consentimento dão (2.6). O `openid` continua opcional.
 
+Os escopos sem `consent:` também precisam estar no cadastro do client, como no
+validador padrão.
+
 Qualquer falha responde `invalid_scope`, redirecionando para o
 `redirect_uri`, como o SAS já faz. Um pedido de escopos de dados **sem**
-`consent:` também é recusado: a partir daqui, nenhum token de dados nasce
-sem consentimento.
+`consent:` também é recusado, e até um só com `openid`: todo pedido de
+autorização precisa de um consentimento.
 
 > O validador roda duas vezes: antes do login, quando a cliente ainda é
 > anônima, e de novo depois dele, quando o SAS repete o pedido guardado. Na
@@ -733,6 +737,9 @@ Observações:
 - **Entre o PR 7 e o PR 8**, a tela ainda é a padrão do SAS (mostrando o
   escopo `consent:` cru) e o status não muda para `AUTHORISED`. É aceitável
   por pouco tempo, mas se você preferir, 7 e 8 podem ir juntos, num PR maior.
+  Como a tela padrão tem uma caixa por escopo, a cliente ainda pode desmarcar o
+  `consent:` e gerar um token de dados sem ele. O PR 8 fecha isso, com a tela sem
+  caixas e a conferência no `POST`.
 - **O histórico (PR 3) vem logo depois da entidade** porque toda transição
   passa a gravá-lo. Nos PRs seguintes, cada transição nova já nasce
   registrando a sua linha.
@@ -1176,6 +1183,7 @@ Esperado: as três linhas do caso H2.
 | Risco | Impacto | Como confirmar ou mitigar |
 | --- | --- | --- |
 | Na recusa, o customizador do consentimento talvez não rode antes do SAS lançar `access_denied` | O `REJECTED` pela tela não seria gravado | No PR 8, um teste de integração primeiro. Plano B: o botão **Recusar** faz `POST` numa rota própria, que grava o `REJECTED` e redireciona para o `redirect_uri` com `access_denied` |
+| O SAS lembra, em memória, os escopos que a cliente já aprovou, e os soma aos do `POST` | Na segunda autorização da Ana, uma recusa (nenhum escopo enviado) não vira `access_denied`: o `accounts` lembrado basta para sair um code | No PR 8, o customizador não pode depender só dos escopos enviados. Testar a recusa depois de uma autorização anterior |
 | ~~A autoconfiguração do Boot deixa de criar `JWKSource` e `JwtDecoder` quando declaramos a cadeia do SAS~~ **Não aconteceu (PR 4)** | Nenhum: a cadeia 2 (API) valida o token com os beans do Boot | Os dois vêm da `OAuth2AuthorizationServerJwtAutoConfiguration`, que não depende das cadeias. O `SecurityFilterChainsTest` e o `ConsentApiSecurityTest` falham se eles sumirem |
 | As autorizações do SAS ficam em memória | Reiniciar o `auth-server` invalida todos os tokens (a introspecção passa a dizer `active: false`), mas os consentimentos continuam `AUTHORISED` no PostgreSQL | Aceitável na Fase 1; documentar no README. Fase 2: `JdbcOAuth2AuthorizationService` |
 | Consentimento órfão depois de um reinício | O consentimento continua `AUTHORISED`, mas a receptora perdeu o token e o refresh token, e o validador (2.4) só aceita `AWAITING_AUTHORISATION`: ninguém consegue usá-lo, e o `GET` o mostra como válido até a revogação ou a `expirationDateTime` | Fase 1: a receptora revoga o antigo e cria um novo (o script e o README explicam). Fase 2: `JdbcOAuth2AuthorizationService` e uma chave de assinatura fixa, para os tokens sobreviverem ao reinício |

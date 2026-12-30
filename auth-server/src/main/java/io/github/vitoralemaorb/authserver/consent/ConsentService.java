@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -58,12 +59,27 @@ public class ConsentService {
         findConsent(clientId, consentId).revoke(clock.instant());
     }
 
-    // O consentimento só é encontrado se for do client. Se não for, é como se não existisse: 404.
+    // Para o pedido de autorização: os escopos que o consentimento dá, ou vazio se ele não existir para
+    // este client ou não estiver mais aguardando a cliente. Como no find, pode gravar a expiração.
+    @Transactional
+    public Optional<Set<String>> findScopesToAuthorise(String clientId, String consentId) {
+        Optional<Consent> found = lookUpConsent(clientId, consentId);
+        found.ifPresent(consent -> consent.expireIfNeeded(clock.instant()));
+        return found
+                .filter(consent -> consent.getStatus() == ConsentStatus.AWAITING_AUTHORISATION)
+                .map(Consent::grantedScopes);
+    }
+
     private Consent findConsent(String clientId, String consentId) {
+        return lookUpConsent(clientId, consentId)
+                .orElseThrow(() -> new ConsentNotFoundException(consentId));
+    }
+
+    // O consentimento só é encontrado se for do client. Se não for, é como se não existisse.
+    private Optional<Consent> lookUpConsent(String clientId, String consentId) {
         return ConsentUrn.parse(consentId)
                 .flatMap(consentRepository::findById)
-                .filter(consent -> consent.belongsTo(clientId))
-                .orElseThrow(() -> new ConsentNotFoundException(consentId));
+                .filter(consent -> consent.belongsTo(clientId));
     }
 
     private static void validateCpf(Document document) {
