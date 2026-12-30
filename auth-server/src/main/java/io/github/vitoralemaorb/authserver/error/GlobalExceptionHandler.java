@@ -1,7 +1,9 @@
 package io.github.vitoralemaorb.authserver.error;
 
+import io.github.vitoralemaorb.authserver.consent.ConsentErrorCode;
 import io.github.vitoralemaorb.authserver.consent.ConsentNotFoundException;
 import io.github.vitoralemaorb.authserver.consent.InvalidConsentException;
+import io.github.vitoralemaorb.authserver.consent.InvalidConsentStatusException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -36,6 +38,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     public ProblemDetail handleInvalidConsent(InvalidConsentException ex) {
         ProblemDetail problem = problem(HttpStatus.UNPROCESSABLE_CONTENT, "Consentimento inválido", ex.getMessage());
         problem.setProperty("code", ex.getCode());
+        return problem;
+    }
+
+    // Na API, só a revogação lança esta exceção, e só quando o consentimento já está REJECTED.
+    @ExceptionHandler(InvalidConsentStatusException.class)
+    public ProblemDetail handleInvalidConsentStatus(InvalidConsentStatusException ex) {
+        ProblemDetail problem = problem(HttpStatus.UNPROCESSABLE_CONTENT, "Consentimento já rejeitado", ex.getMessage());
+        problem.setProperty("code", ConsentErrorCode.CONSENTIMENTO_EM_STATUS_REJEITADO);
         return problem;
     }
 

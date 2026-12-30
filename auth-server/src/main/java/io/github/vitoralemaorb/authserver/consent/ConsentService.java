@@ -52,6 +52,12 @@ public class ConsentService {
         return ConsentResponse.from(consent);
     }
 
+    // noRollbackFor: revogar um consentimento vencido dá erro, mas a expiração descoberta aqui precisa ficar gravada.
+    @Transactional(noRollbackFor = InvalidConsentStatusException.class)
+    public void revoke(String clientId, String consentId) {
+        findConsent(clientId, consentId).revoke(clock.instant());
+    }
+
     // O consentimento só é encontrado se for do client. Se não for, é como se não existisse: 404.
     private Consent findConsent(String clientId, String consentId) {
         return ConsentUrn.parse(consentId)

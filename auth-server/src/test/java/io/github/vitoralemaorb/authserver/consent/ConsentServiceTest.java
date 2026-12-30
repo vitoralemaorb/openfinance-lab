@@ -177,6 +177,40 @@ class ConsentServiceTest {
                 .isEqualTo(ConsentStatus.AWAITING_AUTHORISATION);
     }
 
+    @Test
+    @DisplayName("D1: revoga um consentimento autorizado")
+    void revokesAnAuthorisedConsent() {
+        Consent consent = consentCreatedAt(NOW.minus(Duration.ofMinutes(10)));
+        consent.authorise(NOW.minus(Duration.ofMinutes(5)));
+        given(consentRepository.findById(ID)).willReturn(Optional.of(consent));
+
+        consentService.revoke(FINANCE_HUB, URN);
+
+        assertRevoked(consent, RejectionReason.CUSTOMER_MANUALLY_REVOKED);
+    }
+
+    @Test
+    @DisplayName("D2: cancela um consentimento que ainda aguardava autorização")
+    void revokesAnAwaitingConsent() {
+        Consent consent = consentCreatedAt(NOW.minus(Duration.ofMinutes(10)));
+        given(consentRepository.findById(ID)).willReturn(Optional.of(consent));
+
+        consentService.revoke(FINANCE_HUB, URN);
+
+        assertRevoked(consent, RejectionReason.CUSTOMER_MANUALLY_REJECTED);
+    }
+
+    @Test
+    @DisplayName("D4: não revoga o consentimento de outro client, que continua como estava")
+    void doesNotRevokeTheConsentOfAnotherClient() {
+        Consent consent = consentCreatedAt(NOW);
+        given(consentRepository.findById(ID)).willReturn(Optional.of(consent));
+
+        assertThatThrownBy(() -> consentService.revoke("outro-client", URN))
+                .isInstanceOf(ConsentNotFoundException.class);
+        assertThat(consent.getStatus()).isEqualTo(ConsentStatus.AWAITING_AUTHORISATION);
+    }
+
     private void assertRejected(CreateConsentRequest request, ConsentErrorCode code) {
         assertThatThrownBy(() -> consentService.create(FINANCE_HUB, request))
                 .isInstanceOfSatisfying(InvalidConsentException.class, ex -> assertThat(ex.getCode()).isEqualTo(code));
@@ -188,6 +222,13 @@ class ConsentServiceTest {
         assertThat(data.statusUpdateDateTime()).isEqualTo(NOW);
         assertThat(data.rejection().rejectedBy()).isEqualTo(ConsentActor.ASPSP);
         assertThat(data.rejection().reason().code()).isEqualTo(reason);
+    }
+
+    private void assertRevoked(Consent consent, RejectionReason reason) {
+        assertThat(consent.getStatus()).isEqualTo(ConsentStatus.REJECTED);
+        assertThat(consent.getStatusUpdatedAt()).isEqualTo(NOW);
+        assertThat(consent.getRejectedBy()).isEqualTo(ConsentActor.USER);
+        assertThat(consent.getRejectionReason()).isEqualTo(reason);
     }
 
     private static CreateConsentRequest request(String identification, String rel, Instant expiration,
