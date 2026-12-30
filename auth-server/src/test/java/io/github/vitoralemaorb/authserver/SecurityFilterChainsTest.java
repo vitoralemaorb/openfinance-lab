@@ -179,8 +179,14 @@ class SecurityFilterChainsTest {
         URI savedRequest = URI.create(login.getResponse().getRedirectedUrl());
         assertThat(savedRequest.getPath()).isEqualTo("/oauth2/authorize");
 
-        // 3. Tela de consentimento padrão: o state dela é do servidor, diferente do nosso.
-        MvcTestResult consentPage = mvc.get().uri(savedRequest).session(session)
+        // 3. O servidor leva à nossa tela de consentimento. O state dela é do servidor, diferente do nosso.
+        MvcTestResult consentRedirect = mvc.get().uri(savedRequest).session(session)
+                .accept(MediaType.TEXT_HTML)
+                .exchange();
+        assertThat(consentRedirect).hasStatus(HttpStatus.FOUND);
+        URI consentUri = URI.create(consentRedirect.getResponse().getRedirectedUrl());
+        assertThat(consentUri.getPath()).isEqualTo("/oauth2/consent");
+        MvcTestResult consentPage = mvc.get().uri(consentUri).session(session)
                 .accept(MediaType.TEXT_HTML)
                 .exchange();
         assertThat(consentPage).hasStatusOk();

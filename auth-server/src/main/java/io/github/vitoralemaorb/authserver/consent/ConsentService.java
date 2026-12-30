@@ -63,11 +63,37 @@ public class ConsentService {
     // este client ou não estiver mais aguardando a cliente. Como no find, pode gravar a expiração.
     @Transactional
     public Optional<Set<String>> findScopesToAuthorise(String clientId, String consentId) {
+        return lookUpAwaitingConsent(clientId, consentId).map(Consent::grantedScopes);
+    }
+
+    // Para a tela: vazio nos mesmos casos do findScopesToAuthorise.
+    @Transactional
+    public Optional<AwaitingConsent> findAwaiting(String clientId, String consentId) {
+        return lookUpAwaitingConsent(clientId, consentId).map(AwaitingConsent::from);
+    }
+
+    // Grava a decisão da cliente e devolve o status final. O CPF é o da cliente logada: se não for o do
+    // consentimento, quem recusa é a instituição, mesmo que ela tenha clicado em Autorizar.
+    // noRollbackFor: como no revoke, a expiração descoberta aqui precisa ficar gravada.
+    @Transactional(noRollbackFor = InvalidConsentStatusException.class)
+    public ConsentStatus decide(String clientId, String consentId, String cpf, boolean approved) {
+        Consent consent = findConsent(clientId, consentId);
+        Instant now = clock.instant();
+
+        if (!consent.isFor(cpf)) {
+            consent.reject(ConsentActor.ASPSP, RejectionReason.INTERNAL_SECURITY_REASON, now);
+        } else if (approved) {
+            consent.authorise(now);
+        } else {
+            consent.reject(ConsentActor.USER, RejectionReason.CUSTOMER_MANUALLY_REJECTED, now);
+        }
+        return consent.getStatus();
+    }
+
+    private Optional<Consent> lookUpAwaitingConsent(String clientId, String consentId) {
         Optional<Consent> found = lookUpConsent(clientId, consentId);
         found.ifPresent(consent -> consent.expireIfNeeded(clock.instant()));
-        return found
-                .filter(consent -> consent.getStatus() == ConsentStatus.AWAITING_AUTHORISATION)
-                .map(Consent::grantedScopes);
+        return found.filter(consent -> consent.getStatus() == ConsentStatus.AWAITING_AUTHORISATION);
     }
 
     private Consent findConsent(String clientId, String consentId) {

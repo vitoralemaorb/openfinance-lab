@@ -265,6 +265,78 @@ class ConsentServiceTest {
         assertThat(overdue.getRejectionReason()).isEqualTo(RejectionReason.CONSENT_EXPIRED);
     }
 
+    @Test
+    @DisplayName("T1: devolve para a tela as permissões, a expiração e o CPF do consentimento que aguarda")
+    void findsAnAwaitingConsentForThePage() {
+        given(consentRepository.findById(ID)).willReturn(Optional.of(consentCreatedAt(NOW)));
+
+        assertThat(consentService.findAwaiting(FINANCE_HUB, URN))
+                .hasValue(new AwaitingConsent(Set.of(ACCOUNTS_READ), IN_SIX_MONTHS, ANA_CPF));
+        assertThat(consentService.findAwaiting("outro-client", URN)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Não devolve para a tela um consentimento vencido nem um já autorizado")
+    void doesNotFindADecidedOrOverdueConsentForThePage() {
+        Consent authorised = consentCreatedAt(NOW);
+        authorised.authorise(NOW);
+        given(consentRepository.findById(ID)).willReturn(
+                Optional.of(authorised), Optional.of(consentCreatedAt(NOW.minus(Duration.ofMinutes(61)))));
+
+        assertThat(consentService.findAwaiting(FINANCE_HUB, URN)).isEmpty();
+        assertThat(consentService.findAwaiting(FINANCE_HUB, URN)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("T2: a cliente autoriza")
+    void authorisesTheConsent() {
+        Consent consent = consentCreatedAt(NOW.minus(Duration.ofMinutes(10)));
+        given(consentRepository.findById(ID)).willReturn(Optional.of(consent));
+
+        assertThat(consentService.decide(FINANCE_HUB, URN, ANA_CPF, true)).isEqualTo(ConsentStatus.AUTHORISED);
+
+        assertThat(consent.getStatusUpdatedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    @DisplayName("T3: a cliente recusa")
+    void rejectsTheConsent() {
+        Consent consent = consentCreatedAt(NOW.minus(Duration.ofMinutes(10)));
+        given(consentRepository.findById(ID)).willReturn(Optional.of(consent));
+
+        assertThat(consentService.decide(FINANCE_HUB, URN, ANA_CPF, false)).isEqualTo(ConsentStatus.REJECTED);
+
+        assertThat(consent.getRejectedBy()).isEqualTo(ConsentActor.USER);
+        assertThat(consent.getRejectionReason()).isEqualTo(RejectionReason.CUSTOMER_MANUALLY_REJECTED);
+    }
+
+    // O CPF null é o de uma usuária que não está mais no banco.
+    @ParameterizedTest
+    @CsvSource({"11122233344, true", "11122233344, false", ", true"})
+    @DisplayName("T5: com outro CPF, quem recusa é a instituição, seja qual for o botão")
+    void rejectsTheDecisionOfAnotherCustomer(String cpf, boolean approved) {
+        Consent consent = consentCreatedAt(NOW);
+        given(consentRepository.findById(ID)).willReturn(Optional.of(consent));
+
+        assertThat(consentService.decide(FINANCE_HUB, URN, cpf, approved)).isEqualTo(ConsentStatus.REJECTED);
+
+        assertThat(consent.getRejectedBy()).isEqualTo(ConsentActor.ASPSP);
+        assertThat(consent.getRejectionReason()).isEqualTo(RejectionReason.INTERNAL_SECURITY_REASON);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("Um consentimento já autorizado não aceita outra decisão e continua autorizado")
+    void doesNotDecideTwice(boolean approved) {
+        Consent consent = consentCreatedAt(NOW);
+        consent.authorise(NOW);
+        given(consentRepository.findById(ID)).willReturn(Optional.of(consent));
+
+        assertThatThrownBy(() -> consentService.decide(FINANCE_HUB, URN, ANA_CPF, approved))
+                .isInstanceOf(InvalidConsentStatusException.class);
+        assertThat(consent.getStatus()).isEqualTo(ConsentStatus.AUTHORISED);
+    }
+
     private void assertRejected(CreateConsentRequest request, ConsentErrorCode code) {
         assertThatThrownBy(() -> consentService.create(FINANCE_HUB, request))
                 .isInstanceOfSatisfying(InvalidConsentException.class, ex -> assertThat(ex.getCode()).isEqualTo(code));

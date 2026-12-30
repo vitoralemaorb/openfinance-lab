@@ -13,6 +13,7 @@ import org.springframework.util.StringUtils;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -45,17 +46,14 @@ public class ConsentScopeValidator implements Consumer<OAuth2AuthorizationCodeRe
     }
 
     private boolean isValid(Set<String> requestedScopes, RegisteredClient client) {
-        List<String> consentScopes = requestedScopes.stream()
-                .filter(scope -> scope.startsWith(CONSENT_SCOPE_PREFIX))
-                .toList();
-        if (consentScopes.size() != 1) {
+        Optional<String> consentId = findConsentId(requestedScopes);
+        if (consentId.isEmpty()) {
             return false;
         }
-        String consentScope = consentScopes.getFirst();
 
         // Os outros escopos continuam precisando estar no cadastro do client, como no validador padrão.
         Set<String> otherScopes = new HashSet<>(requestedScopes);
-        otherScopes.remove(consentScope);
+        otherScopes.remove(CONSENT_SCOPE_PREFIX + consentId.get());
         if (!client.getScopes().containsAll(otherScopes)) {
             return false;
         }
@@ -64,10 +62,19 @@ public class ConsentScopeValidator implements Consumer<OAuth2AuthorizationCodeRe
         Set<String> dataScopes = new HashSet<>(otherScopes);
         dataScopes.remove(OidcScopes.OPENID);
 
-        String consentId = consentScope.substring(CONSENT_SCOPE_PREFIX.length());
-        return consentService.findScopesToAuthorise(client.getClientId(), consentId)
+        return consentService.findScopesToAuthorise(client.getClientId(), consentId.get())
                 .filter(dataScopes::equals)
                 .isPresent();
+    }
+
+    // O id do único consent: da lista. Vazio se não houver nenhum ou se houver mais de um.
+    static Optional<String> findConsentId(Set<String> scopes) {
+        List<String> consentScopes = scopes.stream()
+                .filter(scope -> scope.startsWith(CONSENT_SCOPE_PREFIX))
+                .toList();
+        return consentScopes.size() == 1
+                ? Optional.of(consentScopes.getFirst().substring(CONSENT_SCOPE_PREFIX.length()))
+                : Optional.empty();
     }
 
     // O mesmo erro do validador padrão, que não é público. Ele não diz qual regra falhou:

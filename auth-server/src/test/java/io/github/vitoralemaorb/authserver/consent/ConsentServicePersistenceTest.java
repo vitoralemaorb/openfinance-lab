@@ -129,6 +129,59 @@ class ConsentServicePersistenceTest {
                 "AWAITING_AUTHORISATION -> REJECTED (ASPSP)");
     }
 
+    @Test
+    @DisplayName("T2: grava a autorização da cliente, com a linha do histórico")
+    void savesTheAuthorisation() {
+        UUID id = saveConsentCreatedAt(NOW);
+
+        consentService.decide(FINANCE_HUB, ConsentUrn.of(id), "52998224725", true);
+
+        assertThat(consentRow(id)).containsEntry("status", "AUTHORISED").containsEntry("rejection_reason", null);
+        assertThat(historyOf(id)).contains("AWAITING_AUTHORISATION -> AUTHORISED (USER)").hasSize(2);
+    }
+
+    @Test
+    @DisplayName("T3: grava a recusa da cliente, com a linha do histórico")
+    void savesTheRejection() {
+        UUID id = saveConsentCreatedAt(NOW);
+
+        consentService.decide(FINANCE_HUB, ConsentUrn.of(id), "52998224725", false);
+
+        assertThat(consentRow(id)).containsEntry("status", "REJECTED")
+                .containsEntry("rejection_reason", "CUSTOMER_MANUALLY_REJECTED");
+        assertThat(historyOf(id)).contains("AWAITING_AUTHORISATION -> REJECTED (USER)").hasSize(2);
+    }
+
+    @Test
+    @DisplayName("T5: grava a recusa da instituição quando o CPF é outro")
+    void savesTheRejectionOfAnotherCpf() {
+        UUID id = saveConsentCreatedAt(NOW);
+
+        consentService.decide(FINANCE_HUB, ConsentUrn.of(id), "11122233344", true);
+
+        assertThat(consentRow(id)).containsEntry("status", "REJECTED")
+                .containsEntry("rejection_reason", "INTERNAL_SECURITY_REASON");
+        assertThat(historyOf(id)).contains("AWAITING_AUTHORISATION -> REJECTED (ASPSP)").hasSize(2);
+    }
+
+    // Sem o noRollbackFor no service, a exceção desfaria a expiração.
+    @Test
+    @DisplayName("Autorizar um consentimento vencido dá erro, mas a expiração fica gravada")
+    void savesTheExpirationFoundWhenDeciding() {
+        UUID id = saveConsentCreatedAt(NOW.minus(Duration.ofMinutes(61)));
+
+        assertThatThrownBy(() -> consentService.decide(FINANCE_HUB, ConsentUrn.of(id), "52998224725", true))
+                .isInstanceOf(InvalidConsentStatusException.class);
+
+        assertThat(consentRow(id)).containsEntry("status", "REJECTED")
+                .containsEntry("rejection_reason", "CONSENT_EXPIRED");
+    }
+
+    private UUID saveConsentCreatedAt(Instant createdAt) {
+        return consentRepository.save(new Consent(FINANCE_HUB, "52998224725",
+                Set.of(ConsentPermission.ACCOUNTS_READ), IN_SIX_MONTHS, createdAt)).getId();
+    }
+
     // SQL direto: mostra o que está no banco, e não na memória do Hibernate.
     private Map<String, Object> consentRow(UUID id) {
         return jdbc.queryForMap("SELECT client_id, status, rejection_reason FROM consent WHERE id = ?", id);

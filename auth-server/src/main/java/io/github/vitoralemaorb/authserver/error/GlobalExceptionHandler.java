@@ -42,6 +42,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     // Na API, só a revogação lança esta exceção, e só quando o consentimento já está REJECTED.
+    // A decisão na tela também pode lançá-la, mas não chega aqui: o ConsentDecisionCustomizer a trata.
     @ExceptionHandler(InvalidConsentStatusException.class)
     public ProblemDetail handleInvalidConsentStatus(InvalidConsentStatusException ex) {
         ProblemDetail problem = problem(HttpStatus.UNPROCESSABLE_CONTENT, "Consentimento já rejeitado", ex.getMessage());
