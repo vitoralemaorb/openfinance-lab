@@ -275,7 +275,7 @@ carrega um consentimento. As regras:
 No instante exato do prazo, o consentimento ainda vale: só expira depois
 dele. O `authorise`, o `reject` e o `revoke` também conferem os prazos, para
 não depender de quem chama. Por isso, o `DELETE` de um consentimento vencido
-responde `422`.
+responde `422`. A expiração descoberta ali fica gravada mesmo com o erro.
 
 A entidade recebe a hora por parâmetro. Quem a fornece é o `ConsentService`,
 com um bean `Clock` (UTC), criado no PR 5 e trocado nos testes por um
@@ -897,6 +897,11 @@ ausentes nesse tipo de teste. O `JwtDecoder` entra como `@MockitoBean`.
 - **Dado** duas cópias do mesmo consentimento carregadas com a mesma `version`
 - **Quando** uma grava `AUTHORISED` e a outra grava `REJECTED`
 - **Então** a segunda gravação falha com `OptimisticLockException` (teste no `@DataJpaTest`)
+
+**D6. Revoga um consentimento vencido**
+- **Dado** um consentimento `AWAITING_AUTHORISATION` criado há 61 minutos
+- **Quando** faz o `DELETE`
+- **Então** responde `422` com `code: CONSENTIMENTO_EM_STATUS_REJEITADO`, e o consentimento fica gravado como `REJECTED`, `ASPSP`, `CONSENT_EXPIRED`
 
 ### 6.4 Pedido de autorização (`GET /oauth2/authorize`)
 

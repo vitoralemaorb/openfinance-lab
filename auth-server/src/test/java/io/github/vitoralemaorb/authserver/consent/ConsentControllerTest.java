@@ -31,6 +31,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willThrow;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
 @WebMvcTest(ConsentController.class)
@@ -133,7 +134,8 @@ class ConsentControllerTest {
     }
 
     @ParameterizedTest
-    @EnumSource(ConsentErrorCode.class)
+    @EnumSource(value = ConsentErrorCode.class, mode = EnumSource.Mode.EXCLUDE,
+            names = "CONSENTIMENTO_EM_STATUS_REJEITADO")
     @DisplayName("C7 a C10: responde 422 com o código oficial quando o pedido quebra uma regra")
     void returnsUnprocessableContentWithTheOfficialCode(ConsentErrorCode code) {
         given(consentService.create(eq(FINANCE_HUB), any()))
@@ -191,6 +193,38 @@ class ConsentControllerTest {
         assertProblem(get(URN), HttpStatus.CONFLICT, "Consentimento alterado ao mesmo tempo");
     }
 
+    @Test
+    @DisplayName("D1: revoga com 204, sem corpo, em nome do client do token")
+    void revokesTheConsent() {
+        MvcTestResult result = delete(URN);
+
+        assertThat(result).hasStatus(HttpStatus.NO_CONTENT);
+        assertThat(result).body().isEmpty();
+        then(consentService).should().revoke(FINANCE_HUB, URN);
+    }
+
+    @Test
+    @DisplayName("D3: responde 422 com o código oficial quando o consentimento já está rejeitado")
+    void returnsUnprocessableContentWhenAlreadyRejected() {
+        willThrow(new InvalidConsentStatusException(ConsentStatus.REJECTED))
+                .given(consentService).revoke(FINANCE_HUB, URN);
+
+        MvcTestResult result = delete(URN);
+
+        assertProblem(result, HttpStatus.UNPROCESSABLE_CONTENT, "Consentimento já rejeitado");
+        assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("CONSENTIMENTO_EM_STATUS_REJEITADO");
+    }
+
+    // De outro client, inexistente ou malformada: igual ao GET.
+    @ParameterizedTest
+    @ValueSource(strings = {URN, "abc"})
+    @DisplayName("D4: responde 404 ao revogar um consentimento que não é encontrado")
+    void returnsNotFoundWhenRevoking(String consentId) {
+        willThrow(new ConsentNotFoundException(consentId)).given(consentService).revoke(FINANCE_HUB, consentId);
+
+        assertProblem(delete(consentId), HttpStatus.NOT_FOUND, "Consentimento não encontrado");
+    }
+
     private MvcTestResult post(String body) {
         return mvc.post().uri(CONSENTS_URL).with(token(FINANCE_HUB, "consents"))
                 .contentType(MediaType.APPLICATION_JSON).content(body).exchange();
@@ -198,6 +232,10 @@ class ConsentControllerTest {
 
     private MvcTestResult get(String consentId) {
         return mvc.get().uri(CONSENT_URL, consentId).with(token(FINANCE_HUB, "consents")).exchange();
+    }
+
+    private MvcTestResult delete(String consentId) {
+        return mvc.delete().uri(CONSENT_URL, consentId).with(token(FINANCE_HUB, "consents")).exchange();
     }
 
     private static void assertProblem(MvcTestResult result, HttpStatus status, String title) {

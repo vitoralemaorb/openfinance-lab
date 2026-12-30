@@ -26,6 +26,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * O que o Mockito não enxerga: se o ConsentService grava mesmo no PostgreSQL.
@@ -81,6 +82,45 @@ class ConsentServicePersistenceTest {
 
         consentService.find(FINANCE_HUB, ConsentUrn.of(id));
         consentService.find(FINANCE_HUB, ConsentUrn.of(id)); // a segunda leitura não acrescenta nada
+
+        assertThat(consentRow(id)).containsEntry("status", "REJECTED")
+                .containsEntry("rejection_reason", "CONSENT_EXPIRED");
+        assertThat(historyOf(id)).containsExactly(
+                "null -> AWAITING_AUTHORISATION (TPP)",
+                "AWAITING_AUTHORISATION -> REJECTED (ASPSP)");
+    }
+
+    @Test
+    @DisplayName("D1, D3, H2 e H4: grava a revogação, e a segunda tentativa não muda nada")
+    void savesTheRevocationOnlyOnce() {
+        Consent consent = new Consent(FINANCE_HUB, "52998224725",
+                Set.of(ConsentPermission.ACCOUNTS_READ), IN_SIX_MONTHS, NOW.minus(Duration.ofMinutes(10)));
+        consent.authorise(NOW.minus(Duration.ofMinutes(5)));
+        UUID id = consentRepository.save(consent).getId();
+        String urn = ConsentUrn.of(id);
+
+        consentService.revoke(FINANCE_HUB, urn);
+        assertThatThrownBy(() -> consentService.revoke(FINANCE_HUB, urn))
+                .isInstanceOf(InvalidConsentStatusException.class);
+
+        ConsentResponse.Rejection rejection = consentService.find(FINANCE_HUB, urn).data().rejection();
+        assertThat(rejection.rejectedBy()).isEqualTo(ConsentActor.USER);
+        assertThat(rejection.reason().code()).isEqualTo(RejectionReason.CUSTOMER_MANUALLY_REVOKED);
+        assertThat(historyOf(id)).containsExactly(
+                "null -> AWAITING_AUTHORISATION (TPP)",
+                "AWAITING_AUTHORISATION -> AUTHORISED (USER)",
+                "AUTHORISED -> REJECTED (USER)");
+    }
+
+    // Sem o noRollbackFor no service, a exceção desfaria a expiração.
+    @Test
+    @DisplayName("D6: revogar um consentimento vencido dá erro, mas a expiração fica gravada")
+    void savesTheExpirationFoundWhenRevoking() {
+        UUID id = consentRepository.save(new Consent(FINANCE_HUB, "52998224725",
+                Set.of(ConsentPermission.ACCOUNTS_READ), IN_SIX_MONTHS, NOW.minus(Duration.ofMinutes(61)))).getId();
+
+        assertThatThrownBy(() -> consentService.revoke(FINANCE_HUB, ConsentUrn.of(id)))
+                .isInstanceOf(InvalidConsentStatusException.class);
 
         assertThat(consentRow(id)).containsEntry("status", "REJECTED")
                 .containsEntry("rejection_reason", "CONSENT_EXPIRED");
