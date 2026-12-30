@@ -1,17 +1,22 @@
 package io.github.vitoralemaorb.authserver.config;
 
+import io.github.vitoralemaorb.authserver.consent.ConsentScopeValidator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationProvider;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationValidator;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -24,7 +29,8 @@ public class SecurityConfig {
     // Cadeia 1: só os endpoints do servidor de autorização (/oauth2/**, discovery, /userinfo).
     @Bean
     @Order(1)
-    SecurityFilterChain authorizationServerSecurityFilterChain(HttpSecurity http) {
+    SecurityFilterChain authorizationServerSecurityFilterChain(HttpSecurity http,
+                                                               ConsentScopeValidator consentScopeValidator) {
         // Só o navegador (text/html) vai para o /login; os outros recebem o erro direto.
         MediaTypeRequestMatcher browser = new MediaTypeRequestMatcher(MediaType.TEXT_HTML);
         browser.setIgnoredMediaTypes(Set.of(MediaType.ALL));
@@ -34,6 +40,9 @@ public class SecurityConfig {
                     http.securityMatcher(server.getEndpointsMatcher());
                     // Sem o OIDC, não há id_token, /userinfo nem o discovery do OpenID.
                     server.oidc(Customizer.withDefaults());
+                    // O pedido de autorização passa a exigir um consentimento.
+                    server.authorizationEndpoint(endpoint -> endpoint.authenticationProviders(
+                            providers -> useConsentScopeValidator(providers, consentScopeValidator)));
                 })
                 .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
                 // O /userinfo recebe o access token que este mesmo servidor emitiu.
@@ -42,6 +51,19 @@ public class SecurityConfig {
                         new LoginUrlAuthenticationEntryPoint("/login"), browser));
 
         return http.build();
+    }
+
+    // Troca só a conferência dos escopos. A do redirect_uri continua a padrão e vem antes:
+    // um erro nunca é redirecionado para um endereço que não foi conferido.
+    private static void useConsentScopeValidator(List<AuthenticationProvider> providers,
+                                                 ConsentScopeValidator consentScopeValidator) {
+        for (AuthenticationProvider provider : providers) {
+            if (provider instanceof OAuth2AuthorizationCodeRequestAuthenticationProvider codeRequestProvider) {
+                codeRequestProvider.setAuthenticationValidator(
+                        OAuth2AuthorizationCodeRequestAuthenticationValidator.DEFAULT_REDIRECT_URI_VALIDATOR
+                                .andThen(consentScopeValidator));
+            }
+        }
     }
 
     // Cadeia 3: tudo o que sobrou. Sem securityMatcher, combina com qualquer rota: por isso é a última.

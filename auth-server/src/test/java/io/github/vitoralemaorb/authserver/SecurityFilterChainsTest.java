@@ -1,6 +1,10 @@
 package io.github.vitoralemaorb.authserver;
 
 import com.jayway.jsonpath.JsonPath;
+import io.github.vitoralemaorb.authserver.consent.Consent;
+import io.github.vitoralemaorb.authserver.consent.ConsentPermission;
+import io.github.vitoralemaorb.authserver.consent.ConsentRepository;
+import io.github.vitoralemaorb.authserver.consent.ConsentUrn;
 import io.github.vitoralemaorb.authserver.user.AppUser;
 import io.github.vitoralemaorb.authserver.user.AppUserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,6 +27,9 @@ import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -56,6 +63,9 @@ class SecurityFilterChainsTest {
 
     @Autowired
     private AppUserRepository appUserRepository;
+
+    @Autowired
+    private ConsentRepository consentRepository;
 
     @Autowired
     private PasswordEncoder passwordEncoder;
@@ -99,7 +109,7 @@ class SecurityFilterChainsTest {
     @Test
     @DisplayName("Leva ao /login quem pede autorização pelo navegador sem ter entrado")
     void redirectsTheAuthorizationRequestToLogin() {
-        assertThat(authorize(new MockHttpSession()))
+        assertThat(authorize(new MockHttpSession(), createConsentScope()))
                 .hasStatus(HttpStatus.FOUND)
                 .hasRedirectedUrl("/login");
     }
@@ -132,19 +142,18 @@ class SecurityFilterChainsTest {
                 .extractingPath("$.error").isEqualTo("invalid_client");
     }
 
-    // Um teste só para o fluxo: o servidor guarda o consentimento em memória, o @Transactional não o
-    // desfaz, e uma segunda passada da Ana pularia a tela de consentimento.
     @Test
     @DisplayName("Fluxo completo: login, consentimento e um token com issuer e CPF, aceito pelo /userinfo")
     void issuesATokenThroughTheAuthorizationCodeFlow() throws Exception {
-        String accessToken = obtainAccessToken();
+        String consentScope = createConsentScope();
+        String accessToken = obtainAccessToken(consentScope);
 
         // Decodifica com o bean da aplicação: a assinatura também é conferida.
         Jwt jwt = jwtDecoder.decode(accessToken);
         assertThat(jwt.getClaimAsString("iss")).isEqualTo(ISSUER);
         assertThat(jwt.getSubject()).isEqualTo("ana");
         assertThat(jwt.getAudience()).containsExactly("finance-hub");
-        assertThat(jwt.getClaimAsStringList("scope")).containsExactlyInAnyOrder("openid", "accounts");
+        assertThat(jwt.getClaimAsStringList("scope")).containsExactlyInAnyOrder("openid", "accounts", consentScope);
         assertThat(jwt.getClaimAsString("cpf")).isEqualTo(ANA_CPF);
 
         // O próprio servidor aceita o token que emitiu.
@@ -155,11 +164,11 @@ class SecurityFilterChainsTest {
     }
 
     // O mesmo caminho do scripts/obter-token.ps1, com a sessão fazendo o papel do navegador.
-    private String obtainAccessToken() throws Exception {
+    private String obtainAccessToken(String consentScope) throws Exception {
         MockHttpSession session = new MockHttpSession();
 
         // 1. Sem login: o pedido fica guardado na sessão.
-        assertThat(authorize(session)).hasRedirectedUrl("/login");
+        assertThat(authorize(session, consentScope)).hasRedirectedUrl("/login");
 
         // 2. Login: volta para o pedido guardado.
         MvcTestResult login = mvc.post().uri("/login").session(session).with(csrf())
@@ -183,7 +192,7 @@ class SecurityFilterChainsTest {
         MvcTestResult approval = mvc.post().uri("/oauth2/authorize").session(session)
                 .param("client_id", "finance-hub")
                 .param("state", state.group(1))
-                .param("scope", "accounts")
+                .param("scope", "accounts", consentScope)
                 .exchange();
         assertThat(approval).hasStatus(HttpStatus.FOUND);
         String callback = approval.getResponse().getRedirectedUrl();
@@ -202,14 +211,22 @@ class SecurityFilterChainsTest {
         return JsonPath.read(token.getResponse().getContentAsString(), "$.access_token");
     }
 
-    private MvcTestResult authorize(MockHttpSession session) {
+    // O que a receptora faz antes, pela API: aqui, direto no banco.
+    private String createConsentScope() {
+        Instant now = Instant.now();
+        Consent consent = consentRepository.save(new Consent("finance-hub", ANA_CPF,
+                Set.of(ConsentPermission.ACCOUNTS_READ), now.plus(Duration.ofDays(30)), now));
+        return "consent:" + ConsentUrn.of(consent.getId());
+    }
+
+    private MvcTestResult authorize(MockHttpSession session, String consentScope) {
         return mvc.get().uri("/oauth2/authorize").session(session)
                 .accept(MediaType.TEXT_HTML)
                 // queryParam, e não param: o servidor só aceita o que veio na URL.
                 .queryParam("response_type", "code")
                 .queryParam("client_id", "finance-hub")
                 .queryParam("redirect_uri", REDIRECT_URI)
-                .queryParam("scope", "openid accounts")
+                .queryParam("scope", "openid accounts " + consentScope)
                 .queryParam("state", "estado-da-receptora")
                 .queryParam("code_challenge", CODE_CHALLENGE)
                 .queryParam("code_challenge_method", "S256")
