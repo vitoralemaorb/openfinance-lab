@@ -4,13 +4,11 @@ import io.github.vitoralemaorb.authserver.user.AppUserRepository;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
-import org.springframework.stereotype.Component;
 
 /**
  * Acrescenta o CPF do usuário no access token. É por ele que os bancos acham a cliente.
  * Roda antes da assinatura: o CPF fica protegido por ela.
  */
-@Component
 public class CpfClaimCustomizer implements OAuth2TokenCustomizer<JwtEncodingContext> {
 
     static final String CPF_CLAIM = "cpf";

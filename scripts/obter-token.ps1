@@ -181,10 +181,11 @@ Write-Host "Access token copiado. Expira em $($response.expires_in) segundos." -
 if ($ShowClaims) {
     $claims = Get-JwtClaims $response.access_token
     [PSCustomObject]@{
-        sub   = $claims.sub
-        iss   = $claims.iss
-        exp   = [DateTimeOffset]::FromUnixTimeSeconds($claims.exp).LocalDateTime
-        scope = $claims.scope -join ' '
-        cpf   = $claims.cpf
+        sub        = $claims.sub
+        iss        = $claims.iss
+        exp        = [DateTimeOffset]::FromUnixTimeSeconds($claims.exp).LocalDateTime
+        scope      = $claims.scope -join ' '
+        cpf        = $claims.cpf
+        consent_id = $claims.consent_id
     } | Format-List
 }
