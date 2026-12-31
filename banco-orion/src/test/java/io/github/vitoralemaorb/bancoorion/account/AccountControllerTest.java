@@ -10,7 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.OpaqueTokenRequestPostProcessor;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
@@ -20,13 +20,15 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.opaqueToken;
 
-@WebMvcTest(AccountController.class)
+@WebMvcTest(controllers = AccountController.class, properties = "BANCO_ORION_CLIENT_SECRET=orionsecret")
 @Import(SecurityConfig.class)
 class AccountControllerTest {
 
     private static final String ANA_CPF = "52998224725";
+    private static final String CONSENT_ID = "urn:openfinance-lab:7d1f3c2a-0000-4000-8000-000000000001";
     private static final UUID ANA_CHECKING = UUID.fromString("20000000-0000-0000-0000-000000000001");
     private static final UUID BRUNO_CHECKING = UUID.fromString("20000000-0000-0000-0000-000000000003");
     private static final String ACCOUNTS_URL = "/open-banking/accounts/v1/accounts";
@@ -136,11 +138,27 @@ class AccountControllerTest {
     @Test
     @DisplayName("Responde 403 em ProblemDetail quando o token não traz o CPF")
     void returnsForbiddenWhenTheTokenHasNoCpf() {
-        assertThat(mvc.get().uri(ACCOUNTS_URL).with(jwt().authorities(ACCOUNTS)))
+        assertThat(mvc.get().uri(ACCOUNTS_URL).with(opaqueToken()
+                .attributes(attributes -> attributes.put("consent_id", CONSENT_ID))
+                .authorities(ACCOUNTS)))
                 .hasStatus(HttpStatus.FORBIDDEN)
                 .hasContentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .bodyJson()
                 .extractingPath("$.title").isEqualTo("Cliente não identificada");
+        verifyNoInteractions(accountService);
+    }
+
+    @Test
+    @DisplayName("B3: responde 403 em ProblemDetail quando o token não traz o consentimento, mesmo com o CPF")
+    void returnsForbiddenWhenTheTokenHasNoConsentId() {
+        assertThat(mvc.get().uri(ACCOUNTS_URL).with(opaqueToken()
+                .attributes(attributes -> attributes.put("cpf", ANA_CPF))
+                .authorities(ACCOUNTS)))
+                .hasStatus(HttpStatus.FORBIDDEN)
+                .hasContentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .bodyJson()
+                .extractingPath("$.title").isEqualTo("Consentimento não identificado");
+        verifyNoInteractions(accountService);
     }
 
     @Test
@@ -155,8 +173,13 @@ class AccountControllerTest {
                 .extractingPath("$.title").isEqualTo("Conta não encontrada");
     }
 
-    // Um token da Ana: o claim cpf, como o auth-server coloca, e as permissões pedidas.
-    private static JwtRequestPostProcessor anaToken(GrantedAuthority... authorities) {
-        return jwt().jwt(token -> token.claim("cpf", ANA_CPF)).authorities(authorities);
+    // Um token da Ana: os claims cpf e consent_id, como o auth-server coloca, e as permissões pedidas.
+    private static OpaqueTokenRequestPostProcessor anaToken(GrantedAuthority... authorities) {
+        return opaqueToken()
+                .attributes(attributes -> {
+                    attributes.put("cpf", ANA_CPF);
+                    attributes.put("consent_id", CONSENT_ID);
+                })
+                .authorities(authorities);
     }
 }
