@@ -2,6 +2,8 @@ package io.github.vitoralemaorb.authserver.config;
 
 import io.github.vitoralemaorb.authserver.consent.ConsentDecisionCustomizer;
 import io.github.vitoralemaorb.authserver.consent.ConsentScopeValidator;
+import io.github.vitoralemaorb.authserver.consent.ConsentService;
+import io.github.vitoralemaorb.authserver.token.ConsentAwareIntrospectionProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -14,6 +16,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationValidator;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationConsentAuthenticationProvider;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2TokenIntrospectionAuthenticationProvider;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
@@ -33,7 +36,8 @@ public class SecurityConfig {
     @Order(1)
     SecurityFilterChain authorizationServerSecurityFilterChain(HttpSecurity http,
                                                                ConsentScopeValidator consentScopeValidator,
-                                                               ConsentDecisionCustomizer consentDecisionCustomizer) {
+                                                               ConsentDecisionCustomizer consentDecisionCustomizer,
+                                                               ConsentService consentService) {
         // Só o navegador (text/html) vai para o /login; os outros recebem o erro direto.
         MediaTypeRequestMatcher browser = new MediaTypeRequestMatcher(MediaType.TEXT_HTML);
         browser.setIgnoredMediaTypes(Set.of(MediaType.ALL));
@@ -49,6 +53,9 @@ public class SecurityConfig {
                             .consentPage("/oauth2/consent")
                             .authenticationProviders(providers -> useConsentRules(
                                     providers, consentScopeValidator, consentDecisionCustomizer)));
+                    // A resposta ao banco passa a considerar o consentimento do token.
+                    server.tokenIntrospectionEndpoint(endpoint -> endpoint
+                            .authenticationProviders(providers -> addConsentCheck(providers, consentService)));
                 })
                 .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
                 // O /userinfo recebe o access token que este mesmo servidor emitiu.
@@ -74,6 +81,13 @@ public class SecurityConfig {
                 consentProvider.setAuthorizationConsentCustomizer(consentDecisionCustomizer);
             }
         }
+    }
+
+    // Embrulha o provider padrão da introspecção, que continua conferindo o token.
+    private static void addConsentCheck(List<AuthenticationProvider> providers, ConsentService consentService) {
+        providers.replaceAll(provider -> provider instanceof OAuth2TokenIntrospectionAuthenticationProvider
+                ? new ConsentAwareIntrospectionProvider(provider, consentService)
+                : provider);
     }
 
     // Cadeia 3: tudo o que sobrou. Sem securityMatcher, combina com qualquer rota: por isso é a última.

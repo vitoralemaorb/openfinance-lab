@@ -54,3 +54,12 @@ spring:
                 - consents
             require-authorization-consent: true
             require-proof-key: true
+          # O banco em nome dele mesmo: só se autentica para perguntar, na introspecção, se um token vale.
+          banco-orion:
+            registration:
+              client-id: banco-orion
+              client-secret: "{noop}${BANCO_ORION_CLIENT_SECRET}"
+              client-authentication-methods:
+                - client_secret_basic
+              authorization-grant-types:
+                - client_credentials

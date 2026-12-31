@@ -17,7 +17,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(
         properties = {
                 "AUTH_DEMO_USER_PASSWORD=authpassword",
-                "FINANCE_HUB_CLIENT_SECRET=financesecret"
+                "FINANCE_HUB_CLIENT_SECRET=financesecret",
+                "BANCO_ORION_CLIENT_SECRET=orionsecret"
         })
 class DemoUserInitializerTest {
 

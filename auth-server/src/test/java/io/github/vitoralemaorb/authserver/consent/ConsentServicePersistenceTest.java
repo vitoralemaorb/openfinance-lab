@@ -177,6 +177,42 @@ class ConsentServicePersistenceTest {
                 .containsEntry("rejection_reason", "CONSENT_EXPIRED");
     }
 
+    @Test
+    @DisplayName("I3: a expiração descoberta na introspecção fica gravada, com uma linha no histórico")
+    void savesTheExpirationFoundWhenIntrospecting() {
+        UUID id = saveConsentAuthorisedUntil(NOW.minusSeconds(1));
+
+        assertThat(consentService.isActive(FINANCE_HUB, ConsentUrn.of(id))).isFalse();
+        assertThat(consentService.isActive(FINANCE_HUB, ConsentUrn.of(id))).isFalse(); // a segunda não acrescenta nada
+
+        assertThat(consentRow(id)).containsEntry("status", "REJECTED")
+                .containsEntry("rejection_reason", "CONSENT_MAX_DATE_REACHED");
+        assertThat(historyOf(id)).containsExactly(
+                "null -> AWAITING_AUTHORISATION (TPP)",
+                "AWAITING_AUTHORISATION -> AUTHORISED (USER)",
+                "AUTHORISED -> REJECTED (ASPSP)");
+    }
+
+    @Test
+    @DisplayName("H5: duas introspecções de um consentimento que vale não mudam o histórico")
+    void doesNotChangeTheHistoryWhenIntrospecting() {
+        UUID id = saveConsentAuthorisedUntil(IN_SIX_MONTHS);
+
+        assertThat(consentService.isActive(FINANCE_HUB, ConsentUrn.of(id))).isTrue();
+        assertThat(consentService.isActive(FINANCE_HUB, ConsentUrn.of(id))).isTrue();
+
+        assertThat(consentRow(id)).containsEntry("status", "AUTHORISED");
+        assertThat(historyOf(id)).hasSize(2);
+    }
+
+    private UUID saveConsentAuthorisedUntil(Instant expiration) {
+        Instant createdAt = NOW.minus(Duration.ofDays(30));
+        Consent consent = new Consent(FINANCE_HUB, "52998224725",
+                Set.of(ConsentPermission.ACCOUNTS_READ), expiration, createdAt);
+        consent.authorise(createdAt.plusSeconds(60));
+        return consentRepository.save(consent).getId();
+    }
+
     private UUID saveConsentCreatedAt(Instant createdAt) {
         return consentRepository.save(new Consent(FINANCE_HUB, "52998224725",
                 Set.of(ConsentPermission.ACCOUNTS_READ), IN_SIX_MONTHS, createdAt)).getId();

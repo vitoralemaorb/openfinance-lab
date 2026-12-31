@@ -4,7 +4,9 @@ import com.jayway.jsonpath.JsonPath;
 import io.github.vitoralemaorb.authserver.consent.Consent;
 import io.github.vitoralemaorb.authserver.consent.ConsentPermission;
 import io.github.vitoralemaorb.authserver.consent.ConsentRepository;
+import io.github.vitoralemaorb.authserver.consent.ConsentStatus;
 import io.github.vitoralemaorb.authserver.consent.ConsentUrn;
+import io.github.vitoralemaorb.authserver.consent.RejectionReason;
 import io.github.vitoralemaorb.authserver.user.AppUser;
 import io.github.vitoralemaorb.authserver.user.AppUserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,11 +15,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,11 +41,12 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 
 /**
- * Os casos K1 a K4 da spec, com as cadeias reais: do consentimento autorizado aos tokens da receptora.
+ * Os casos K1 a K4, I1 a I3 e I5 da spec, com as cadeias reais: do consentimento autorizado aos tokens da
+ * receptora, e deles à introspecção que o banco faz.
  */
 // Mesmas anotações do ConsentDecisionFlowTest: o Spring reaproveita o contexto e o container.
 @Import(TestcontainersConfiguration.class)
-@SpringBootTest(properties = "FINANCE_HUB_CLIENT_SECRET=financesecret")
+@SpringBootTest(properties = {"FINANCE_HUB_CLIENT_SECRET=financesecret", "BANCO_ORION_CLIENT_SECRET=orionsecret"})
 @Transactional
 class ConsentTokenFlowTest {
 
@@ -121,6 +126,61 @@ class ConsentTokenFlowTest {
                 .isEqualTo(ConsentUrn.of(consent.getId()));
     }
 
+    @Test
+    @DisplayName("I1: o token de um consentimento autorizado está ativo, com o escopo, o CPF e o consent_id")
+    void introspectsAnActiveToken() throws Exception {
+        Consent consent = newConsent();
+        String token = accessTokenOf(authoriseAndGetTokens(consent));
+
+        Map<String, Object> response = introspect(token);
+
+        assertThat(response).containsEntry("active", true)
+                .containsEntry("client_id", "finance-hub")
+                .containsEntry("sub", "ana")
+                .containsEntry("cpf", ANA_CPF)
+                .containsEntry("consent_id", ConsentUrn.of(consent.getId()));
+        assertThat(((String) response.get("scope")).split(" "))
+                .contains("accounts", "balances", "consent:" + ConsentUrn.of(consent.getId()));
+    }
+
+    @Test
+    @DisplayName("I2: depois da revogação pela receptora, o mesmo token fica inativo, sem nenhum outro claim")
+    void introspectsATokenOfARevokedConsent() throws Exception {
+        Consent consent = newConsent();
+        String token = accessTokenOf(authoriseAndGetTokens(consent));
+        assertThat(introspect(token)).containsEntry("active", true);
+
+        String clientToken = accessTokenOf(requestTokens(Map.of(
+                "grant_type", "client_credentials",
+                "scope", "consents")));
+        assertThat(mvc.delete().uri("/open-banking/consents/v1/consents/{id}", ConsentUrn.of(consent.getId()))
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken)
+                .exchange()).hasStatus(HttpStatus.NO_CONTENT);
+
+        assertThat(introspect(token)).isEqualTo(Map.of("active", false));
+    }
+
+    @Test
+    @DisplayName("I3: passada a expirationDateTime, o token fica inativo, e o consentimento vira REJECTED")
+    void introspectsATokenOfAnExpiredConsent() throws Exception {
+        Consent consent = newConsent();
+        String token = accessTokenOf(authoriseAndGetTokens(consent));
+        // Em vez de esperar os 30 dias, traz o prazo para o passado.
+        ReflectionTestUtils.setField(consent, "expirationDateTime", Instant.now().minusSeconds(1));
+
+        assertThat(introspect(token)).isEqualTo(Map.of("active", false));
+
+        assertThat(consent.getStatus()).isEqualTo(ConsentStatus.REJECTED);
+        assertThat(consent.getRejectionReason()).isEqualTo(RejectionReason.CONSENT_MAX_DATE_REACHED);
+    }
+
+    @Test
+    @DisplayName("I5: sem a autenticação do client, a introspecção responde 401")
+    void refusesTheIntrospectionWithoutTheClient() {
+        assertThat(mvc.post().uri("/oauth2/introspect").param("token", "qualquer").exchange())
+                .hasStatus(HttpStatus.UNAUTHORIZED);
+    }
+
     // O que a receptora faz antes, pela API: aqui, direto no banco.
     private Consent newConsent() {
         Instant createdAt = Instant.now().minus(Duration.ofMinutes(1));
@@ -176,6 +236,20 @@ class ConsentTokenFlowTest {
         MvcTestResult result = request.exchange();
         assertThat(result).hasStatus(HttpStatus.OK);
         return JsonPath.read(result.getResponse().getContentAsString(), "$");
+    }
+
+    // O banco na introspecção, com o id e o segredo dele.
+    private Map<String, Object> introspect(String token) throws Exception {
+        MvcTestResult result = mvc.post().uri("/oauth2/introspect")
+                .with(httpBasic("banco-orion", "orionsecret"))
+                .param("token", token)
+                .exchange();
+        assertThat(result).hasStatus(HttpStatus.OK);
+        return JsonPath.read(result.getResponse().getContentAsString(), "$");
+    }
+
+    private static String accessTokenOf(Map<String, Object> tokens) {
+        return (String) tokens.get("access_token");
     }
 
     private Jwt decode(Map<String, Object> tokens, String name) {
