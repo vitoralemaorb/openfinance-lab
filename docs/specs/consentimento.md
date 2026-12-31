@@ -251,7 +251,10 @@ Permissões da Fase 1, um subconjunto das do OFB:
   `active: true` e o token tem `consent_id`, ele carrega o consentimento; se
   não estiver `AUTHORISED` ou tiver expirado, a resposta vira
   `{"active": false}`. A resposta ativa já traz todos os claims do token,
-  inclusive `cpf` e `consent_id`.
+  inclusive `cpf` e `consent_id`. Se o consentimento mudar durante a consulta
+  (`@Version`), a resposta também é `{"active": false}`: de `AUTHORISED`, ele
+  só vai para `REJECTED`. O decorador não é um bean, para o Spring Security não
+  o usar também no login.
 - **No `banco-orion`:** `oauth2ResourceServer(o -> o.opaqueToken(...))` no
   lugar do `jwt(...)`, com um client próprio, `banco-orion`
   (`client_credentials`, `client_secret_basic`), para se autenticar na
@@ -1202,6 +1205,8 @@ Esperado: as três linhas do caso H2.
 | O `history` do `Consent` é `LAZY`, e o `open-in-view` é `false` | Fora de uma transação, a entidade está desconectada do banco: uma transição lança `LazyInitializationException` ao acrescentar a linha do histórico, e o novo status não seria gravado | Toda transição acontece dentro de uma transação: método `@Transactional` no service, que carrega o `Consent` com `findById` ali dentro. Vale também para a leitura, porque o `expireIfNeeded` pode mudar o status |
 | Usuária com o login igual ao id de um client (`finance-hub`) | O token dela teria `sub` igual ao `aud` e passaria pela regra de 2.3 | Não acontece na Fase 1: não há cadastro, e a única usuária criada é a `ana`. Se houver cadastro, recusar logins iguais ao id de um client |
 | Expiração calculada na leitura | Consentimentos que ninguém lê ficam com o status antigo no banco | Aceitável: o estado lido é sempre o certo. Relatórios futuros precisam aplicar a mesma regra |
+| Sem `BANCO_ORION_CLIENT_SECRET` no `.env`, o `auth-server` sobe do mesmo jeito (**confirmado no PR 10**) | O segredo do client vira o próprio texto `${BANCO_ORION_CLIENT_SECRET}`, que está no repositório. Vale também para o `FINANCE_HUB_CLIENT_SECRET` | Fase 1: definir as variáveis do `.env.example`. Antes do deploy (Fase 4): impedir a subida sem os segredos |
+| O refresh token não tem `consent_id` | Depois da revogação, a introspecção dele continua `active: true`, e ele ainda gera access tokens, que já nascem inativos para o banco | Aceitável na Fase 1: nenhum dado sai. Evolução: recusar o refresh quando o consentimento não vale |
 | A mudança de `jwt()` para `opaqueToken()` mexe em todos os testes do controller do banco | PR 11 maior | O PR 11 é só isso |
 | `B5`: o que exatamente o banco responde quando a introspecção falha (`401` ou `500`) | Mensagem confusa para a receptora | Medir no PR 11; se for `500`, tratar e responder `503` em `ProblemDetail` |
 

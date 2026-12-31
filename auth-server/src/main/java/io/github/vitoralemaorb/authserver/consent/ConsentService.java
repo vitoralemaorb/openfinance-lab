@@ -90,6 +90,15 @@ public class ConsentService {
         return consent.getStatus();
     }
 
+    // Para a introspecção: se o consentimento ainda vale agora. Como no find, pode gravar a expiração.
+    @Transactional
+    public boolean isActive(String clientId, String consentId) {
+        Instant now = clock.instant();
+        Optional<Consent> found = lookUpConsent(clientId, consentId);
+        found.ifPresent(consent -> consent.expireIfNeeded(now));
+        return found.filter(consent -> consent.isActive(now)).isPresent();
+    }
+
     private Optional<Consent> lookUpAwaitingConsent(String clientId, String consentId) {
         Optional<Consent> found = lookUpConsent(clientId, consentId);
         found.ifPresent(consent -> consent.expireIfNeeded(clock.instant()));

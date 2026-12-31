@@ -337,6 +337,33 @@ class ConsentServiceTest {
         assertThat(consent.getStatus()).isEqualTo(ConsentStatus.AUTHORISED);
     }
 
+    @Test
+    @DisplayName("I1 e I2: o consentimento vale depois de autorizado e deixa de valer quando é revogado")
+    void isActiveOnlyWhileAuthorised() {
+        Consent consent = consentCreatedAt(NOW);
+        given(consentRepository.findById(ID)).willReturn(Optional.of(consent));
+
+        assertThat(consentService.isActive(FINANCE_HUB, URN)).isFalse();
+
+        consent.authorise(NOW);
+        assertThat(consentService.isActive(FINANCE_HUB, URN)).isTrue();
+
+        consent.revoke(NOW);
+        assertThat(consentService.isActive(FINANCE_HUB, URN)).isFalse();
+    }
+
+    @Test
+    @DisplayName("Não vale um consentimento que não existe, de outro client ou com a URN inválida")
+    void isNotActiveWhenTheConsentIsNotFound() {
+        Consent consent = consentCreatedAt(NOW);
+        consent.authorise(NOW);
+        given(consentRepository.findById(ID)).willReturn(Optional.of(consent), Optional.empty());
+
+        assertThat(consentService.isActive("outro-client", URN)).isFalse();
+        assertThat(consentService.isActive(FINANCE_HUB, URN)).isFalse();
+        assertThat(consentService.isActive(FINANCE_HUB, "abc")).isFalse();
+    }
+
     private void assertRejected(CreateConsentRequest request, ConsentErrorCode code) {
         assertThatThrownBy(() -> consentService.create(FINANCE_HUB, request))
                 .isInstanceOfSatisfying(InvalidConsentException.class, ex -> assertThat(ex.getCode()).isEqualTo(code));

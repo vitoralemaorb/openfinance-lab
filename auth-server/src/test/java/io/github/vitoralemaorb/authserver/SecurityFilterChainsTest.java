@@ -44,7 +44,7 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
  */
 // Mesmas anotações do AuthServerApplicationTests: o Spring reaproveita o contexto e o container.
 @Import(TestcontainersConfiguration.class)
-@SpringBootTest(properties = "FINANCE_HUB_CLIENT_SECRET=financesecret")
+@SpringBootTest(properties = {"FINANCE_HUB_CLIENT_SECRET=financesecret", "BANCO_ORION_CLIENT_SECRET=orionsecret"})
 // Desfaz a Ana no fim de cada teste: outros testes do mesmo contexto exigem que ela não exista.
 @Transactional
 class SecurityFilterChainsTest {

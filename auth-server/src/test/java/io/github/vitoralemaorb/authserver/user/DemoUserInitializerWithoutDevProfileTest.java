@@ -12,7 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 // Mesmas anotações do AuthServerApplicationTests: o Spring reaproveita o contexto e o container.
 @Import(TestcontainersConfiguration.class)
-@SpringBootTest(properties = "FINANCE_HUB_CLIENT_SECRET=financesecret")
+@SpringBootTest(properties = {"FINANCE_HUB_CLIENT_SECRET=financesecret", "BANCO_ORION_CLIENT_SECRET=orionsecret"})
 class DemoUserInitializerWithoutDevProfileTest {
 
     @Autowired
