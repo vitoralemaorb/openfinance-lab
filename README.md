@@ -107,7 +107,60 @@ O banco confere o token por introspecção (`/oauth2/introspect`) a cada chamada
 | `403` | Token sem o escopo da rota, sem o consentimento (`consent_id`) ou sem o CPF |
 | `503` | O banco não conseguiu conferir o token no auth-server; o motivo fica no log do banco |
 
-Para ver a revogação funcionando, siga o [teste manual da spec](docs/specs/consentimento.md#72-passo-a-passo-powershell).
+Para ver a revogação funcionando, siga o [teste do consentimento](#como-testar).
+
+## Consentimento
+
+O consentimento é a autorização que a cliente dá para um aplicativo ler os dados dela no banco. Ele registra **quem** pediu, **quais dados** pode ler e **até quando**. Sem um consentimento válido, o banco não entrega nada.
+
+No exemplo, a cliente é a Ana, e o aplicativo que pede os dados (a *receptora*) é o `finance-hub`. Enquanto ele não existe, o script `obter-token.ps1` faz o papel dele.
+
+```mermaid
+%%{init: {"themeVariables": {"actorBkg": "#4A2564", "actorBorder": "#EA5B0C", "actorTextColor": "#fff"}}}%%
+sequenceDiagram
+    actor Ana
+    participant H as finance-hub
+    participant AS as auth-server
+    participant O as banco-orion
+
+    Ana->>H: quer ver as contas no app
+    H->>AS: cria o consentimento (dados e prazo)
+    AS-->>H: consentId, aguardando autorização
+    H->>Ana: manda para o auth-server
+    Ana->>AS: entra, confere o pedido e autoriza
+    AS-->>H: code, trocado pelo access token
+    H->>O: pede as contas com o token
+    O->>AS: este token ainda vale?
+    AS-->>O: sim, o consentimento está autorizado
+    O-->>H: contas da Ana
+```
+
+O consentimento passa por até três estados:
+
+| Estado | Significado |
+| --- | --- |
+| `AWAITING_AUTHORISATION` | Criado, à espera da decisão da cliente, por até 60 minutos |
+| `AUTHORISED` | Autorizado: o banco responde até a data de expiração |
+| `REJECTED` | Recusado, revogado ou vencido. É o estado final: para voltar a ler os dados, é preciso criar outro |
+
+### O que acontece na revogação
+
+A receptora revoga o consentimento pela API do auth-server (`DELETE /open-banking/consents/v1/consents/{consentId}`), e ele passa a `REJECTED`. Na chamada seguinte, o banco pergunta pelo token, o auth-server responde que não vale mais, e o banco devolve `401`, mesmo com o token ainda no prazo. Ainda não há uma tela para a própria cliente revogar.
+
+### Como testar
+
+1. Rode o `scripts/obter-token.ps1` ([como usar](#como-obter-um-access-token)) e guarde o `consentId` que ele mostra.
+2. No Swagger do banco-orion, consulte as contas com o token: `200`.
+3. Revogue o consentimento com os passos 1 e 7 do [teste manual da spec](docs/specs/consentimento.md#72-passo-a-passo-powershell), usando em `$consentId` o valor guardado.
+4. Repita a consulta, com o mesmo token: `401`.
+
+Faça tudo em até 5 minutos, o prazo do access token: depois disso, o `401` viria do vencimento, e não da revogação. O teste manual da spec mostra também cada etapa à mão, sem o script, e o histórico de estados no banco de dados.
+
+### O que é diferente do Open Finance real
+
+No Open Finance Brasil, cada banco tem o próprio servidor de autorização e guarda os consentimentos dos seus clientes. Aqui, **um único auth-server central** faz esse papel para todos os bancos. É a maior simplificação do projeto: evita repetir o mesmo servidor em cada banco. Os motivos estão no [ADR-0004](docs/adr/0004-consentimento-no-auth-server.md).
+
+Outro limite desta fase: os tokens ficam na memória do auth-server. Se ele reiniciar, os tokens deixam de valer, mas os consentimentos continuam no banco de dados como `AUTHORISED`. Nesse caso, revogue o antigo e crie um novo.
 
 ## Modelo de dados
 
@@ -152,6 +205,9 @@ Um cliente tem várias contas, e uma conta tem várias transações. O valor da 
 
 ```mermaid
 erDiagram
+    consent ||--|{ consent_permission : "permite"
+    consent ||--|{ consent_status_history : "registra"
+
     app_user {
         uuid id PK
         varchar username UK
@@ -160,9 +216,36 @@ erDiagram
         boolean enabled "false bloqueia o login"
         timestamptz created_at
     }
+    consent {
+        uuid id PK
+        varchar client_id "a receptora que pediu"
+        varchar cpf "a cliente, sem FK para app_user"
+        varchar status "AWAITING_AUTHORISATION, AUTHORISED ou REJECTED"
+        timestamptz expiration_date_time
+        varchar rejected_by "só no REJECTED"
+        varchar rejection_reason "só no REJECTED"
+        timestamptz status_updated_at
+        timestamptz created_at
+        bigint version "trava otimista"
+    }
+    consent_permission {
+        uuid consent_id PK, FK
+        varchar permission PK "ex.: ACCOUNTS_READ"
+    }
+    consent_status_history {
+        uuid id PK
+        uuid consent_id FK
+        varchar from_status "vazio na criação"
+        varchar to_status
+        varchar changed_by "USER, ASPSP ou TPP"
+        varchar rejection_reason "só na ida para REJECTED"
+        timestamptz changed_at
+    }
 ```
 
 A senha nunca é guardada: só o hash BCrypt, com o prefixo `{bcrypt}`. No login, o Spring Security calcula o hash da senha digitada e compara com o guardado. Um usuário com `enabled` falso continua no banco, mas não consegue entrar. O `cpf` identifica a pessoa nos bancos: o auth-server o coloca no access token, e é por ele que o banco acha a cliente.
+
+O `consent` guarda o estado atual do consentimento; o `consent_permission`, os dados que ele libera; e o `consent_status_history`, cada mudança de estado, com quem a fez (`USER` é a cliente, `ASPSP` é a instituição e `TPP` é a receptora) e quando. O histórico só recebe inclusões: nada é alterado nem apagado. O `cpf` do consentimento não tem chave estrangeira para `app_user` de propósito: recusar um CPF sem cadastro revelaria à receptora quem é cliente.
 
 ## Estrutura
 
@@ -187,6 +270,10 @@ Cada serviço é um módulo Maven que herda do `pom.xml` da raiz, que por sua ve
 
 - [x] **Fase 0 · Fundações**: monorepo Maven, Docker Compose, PostgreSQL, Flyway e fluxo de PRs
 - [ ] **Fase 1 · Bancos e consentimento**: APIs bancárias e OAuth 2.1 com consentimento *(em andamento)*
+  - [x] Etapa A: API do banco-orion
+  - [x] Etapa B: auth-server
+  - [x] Etapa C: o banco exige token e escopos, e cada cliente só vê as próprias contas
+  - [x] Etapa D: consentimento, com revogação imediata
 - [ ] **Fase 2 · Sistema distribuído**: agregador, eventos com Kafka, observabilidade e CI
 - [ ] **Fase 3 · IA governada**: assistente com Spring AI e MCP, limites e auditoria
 - [ ] **Fase 4 · Cloud**: deploy e demo pública
