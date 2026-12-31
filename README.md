@@ -42,7 +42,7 @@ flowchart LR
 git clone https://github.com/vitoralemaorb/openfinance-lab.git
 cd openfinance-lab
 
-cp .env.example .env     # cria o arquivo de variáveis (defina as senhas)
+cp .env.example .env     # cria o arquivo de variáveis (defina as senhas e os segredos)
 docker compose up -d     # sobe os PostgreSQL do banco-orion e do auth-server
 docker compose ps        # aguarde os dois com o status "healthy"
 
@@ -54,6 +54,8 @@ java -jar auth-server/target/auth-server-0.1.0-SNAPSHOT.jar --spring.profiles.ac
 O perfil `dev` cria a usuária de demonstração `ana`. No IntelliJ, informe `dev` no campo **Active profiles** da configuração de execução `AuthServerApplication`.
 
 Cada serviço tem o seu próprio PostgreSQL: o do banco-orion na porta 5432 e o do auth-server na 5433. Se um banco cair, o outro continua no ar.
+
+O banco-orion precisa do auth-server no ar para atender a API: a cada chamada, ele pergunta se o token ainda vale. Para isso, os dois leem o mesmo `BANCO_ORION_CLIENT_SECRET` do `.env`.
 
 Com os serviços no ar:
 
@@ -96,6 +98,16 @@ Inspirada nas APIs de Contas do Open Finance Brasil. Todos os erros seguem o for
 | `GET /open-banking/accounts/v1/accounts/{accountId}/transactions?fromDate=&toDate=` | Extrato paginado por período |
 
 Todas as rotas exigem um access token emitido pelo auth-server, com o escopo da rota (`accounts`, `balances` ou `transactions`). A cliente é identificada pelo CPF que vem no token: cada uma só enxerga as próprias contas, e a conta de outra pessoa responde 404, como se não existisse.
+
+O banco confere o token por introspecção (`/oauth2/introspect`) a cada chamada. Por isso, a revogação do consentimento vale na hora, mesmo com o token ainda no prazo:
+
+| Status | Quando |
+| --- | --- |
+| `401` | Sem token, ou token vencido, inválido ou de um consentimento que não vale mais |
+| `403` | Token sem o escopo da rota, sem o consentimento (`consent_id`) ou sem o CPF |
+| `503` | O banco não conseguiu conferir o token no auth-server; o motivo fica no log do banco |
+
+Para ver a revogação funcionando, siga o [teste manual da spec](docs/specs/consentimento.md#72-passo-a-passo-powershell).
 
 ## Modelo de dados
 

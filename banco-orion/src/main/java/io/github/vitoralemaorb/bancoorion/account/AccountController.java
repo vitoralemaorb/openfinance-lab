@@ -1,5 +1,6 @@
 package io.github.vitoralemaorb.bancoorion.account;
 
+import io.github.vitoralemaorb.bancoorion.consent.MissingConsentException;
 import io.github.vitoralemaorb.bancoorion.customer.MissingCustomerIdentityException;
 import io.github.vitoralemaorb.bancoorion.transaction.TransactionResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -15,7 +16,7 @@ import org.springframework.data.web.PagedModel;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.core.OAuth2AuthenticatedPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -31,8 +32,9 @@ import java.util.UUID;
 @RequestMapping("/open-banking/accounts/v1/accounts")
 public class AccountController {
 
-    // O claim que o auth-server coloca no token (CpfClaimCustomizer).
+    // Os claims que o auth-server coloca no token (CpfClaimCustomizer e ConsentClaimCustomizer).
     private static final String CPF_CLAIM = "cpf";
+    private static final String CONSENT_ID_CLAIM = "consent_id";
 
     private final AccountService accountService;
 
@@ -45,8 +47,9 @@ public class AccountController {
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
     @GetMapping("/{accountId}")
-    public AccountResponse findById(@PathVariable UUID accountId, @AuthenticationPrincipal Jwt jwt) {
-        return accountService.findById(accountId, cpfOf(jwt));
+    public AccountResponse findById(@PathVariable UUID accountId,
+                                    @AuthenticationPrincipal OAuth2AuthenticatedPrincipal token) {
+        return accountService.findById(accountId, cpfOf(token));
     }
 
     @Operation(summary = "Consulta o saldo disponível de uma conta")
@@ -54,8 +57,9 @@ public class AccountController {
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
     @GetMapping("/{accountId}/balances")
-    public BalanceResponse findBalance(@PathVariable UUID accountId, @AuthenticationPrincipal Jwt jwt) {
-        return accountService.findBalance(accountId, cpfOf(jwt));
+    public BalanceResponse findBalance(@PathVariable UUID accountId,
+                                       @AuthenticationPrincipal OAuth2AuthenticatedPrincipal token) {
+        return accountService.findBalance(accountId, cpfOf(token));
     }
 
     @Operation(summary = "Consulta o extrato de uma conta por período",
@@ -74,25 +78,31 @@ public class AccountController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
-            @AuthenticationPrincipal Jwt jwt) {
+            @AuthenticationPrincipal OAuth2AuthenticatedPrincipal token) {
 
         PageRequest pageRequest = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "bookedAt"));
-        return new PagedModel<>(accountService.findTransactions(accountId, cpfOf(jwt), fromDate, toDate, pageRequest));
+        return new PagedModel<>(accountService.findTransactions(accountId, cpfOf(token), fromDate, toDate, pageRequest));
     }
 
     @Operation(summary = "Lista as contas do cliente",
             description = "O cliente é identificado pelo CPF que vem no token de acesso.")
-    @ApiResponse(responseCode = "403", description = "O token não identifica a cliente (sem o claim cpf)",
+    @ApiResponse(responseCode = "403", description = "O token não identifica o consentimento (sem o claim consent_id) "
+                    + "ou a cliente (sem o claim cpf)",
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
     @GetMapping
-    public List<AccountResponse> findByCustomer(@AuthenticationPrincipal Jwt jwt) {
-        return accountService.findByCustomer(cpfOf(jwt));
+    public List<AccountResponse> findByCustomer(@AuthenticationPrincipal OAuth2AuthenticatedPrincipal token) {
+        return accountService.findByCustomer(cpfOf(token));
     }
 
-    // Lê o CPF da cliente no token. Sem ele, o banco não sabe de quem são as contas: 403.
-    private static String cpfOf(Jwt jwt) {
-        String cpf = jwt.getClaimAsString(CPF_CLAIM);
+    // Lê o CPF da cliente no token. O banco só atende um token que venha de um consentimento
+    // e que diga de quem são as contas: senão, 403.
+    private static String cpfOf(OAuth2AuthenticatedPrincipal token) {
+        String consentId = token.getAttribute(CONSENT_ID_CLAIM);
+        if (consentId == null || consentId.isBlank()) {
+            throw new MissingConsentException();
+        }
+        String cpf = token.getAttribute(CPF_CLAIM);
         if (cpf == null || cpf.isBlank()) {
             throw new MissingCustomerIdentityException();
         }

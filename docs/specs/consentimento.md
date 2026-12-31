@@ -260,6 +260,12 @@ Permissões da Fase 1, um subconjunto das do OFB:
   (`client_credentials`, `client_secret_basic`), para se autenticar na
   introspecção. O principal passa a ser um `OAuth2AuthenticatedPrincipal`, e
   não um `Jwt`. As autoridades `SCOPE_*` continuam iguais.
+- **Se a introspecção falha:** o banco responde `503` em `ProblemDetail`, sem
+  dados, e registra o erro no log. Vale para o `auth-server` fora do ar,
+  travado ou recusando o segredo do banco. O `401` fica só para o token
+  inativo: é o que diz à receptora que o problema é o token. O banco espera no
+  máximo 2 segundos para conectar e 3 pela resposta. O padrão do Spring
+  Security não tem limite, e um `auth-server` travado prenderia também o banco.
 - **O banco exige `consent_id`:** token ativo sem `consent_id` responde
   `403`, como já acontece sem `cpf`. Isso barra, por exemplo, o token de
   `client_credentials` da receptora.
@@ -790,7 +796,7 @@ ausentes nesse tipo de teste. O `JwtDecoder` entra como `@MockitoBean`.
 | Camada | Tipo | O que cobre |
 | --- | --- | --- |
 | `AccountController` | `@WebMvcTest` com `@Import(SecurityConfig.class)` e `opaqueToken()` | Os testes atuais, trocando `jwt()` por `opaqueToken().attributes(...)`; sem `consent_id`: `403`; sem `cpf`: `403` |
-| `SecurityConfig` com introspecção | `@SpringBootTest` com um servidor de introspecção falso (`MockRestServiceServer` ou um `@Bean OpaqueTokenIntrospector` de teste) | `active: false` vira `401`; `auth-server` fora do ar não deixa passar |
+| `SecurityConfig` com introspecção | `@SpringBootTest(RANDOM_PORT)` + Testcontainers, com um `auth-server` falso (o `HttpServer` do JDK) | Os casos B1 a B5 com HTTP de verdade: `active: false` vira `401`; `auth-server` fora do ar, travado ou recusando o banco vira `503` |
 
 ---
 
@@ -1077,7 +1083,7 @@ ausentes nesse tipo de teste. O `JwtDecoder` entra como `@MockitoBean`.
 **B5. auth-server fora do ar**
 - **Dado** a introspecção sem resposta
 - **Quando** chama qualquer rota
-- **Então** a requisição é recusada (sem dados), e o log mostra o erro de conexão
+- **Então** responde `503` em `ProblemDetail`, com o título "Serviço de autorização indisponível", sem dados, e o log mostra o erro de conexão
 
 ---
 
@@ -1184,7 +1190,7 @@ Esperado: as três linhas do caso H2.
 | Consentimento reusado | Repita o passo 3 com o mesmo `consentId` já autorizado | `invalid_scope` |
 | Expiração de 60 minutos | Crie e espere 61 minutos (ou rode com um `Clock` adiantado no teste) | `GET` mostra `CONSENT_EXPIRED` |
 | Escopo errado | No passo 3, peça `transactions` com um consentimento sem `ACCOUNTS_TRANSACTIONS_READ` | `invalid_scope` |
-| auth-server fora do ar | Pare o auth-server e chame o banco | Requisição recusada, erro de conexão no log do banco |
+| auth-server fora do ar | Pare o auth-server e chame o banco | `503`, erro de conexão no log do banco |
 
 ---
 
@@ -1205,10 +1211,10 @@ Esperado: as três linhas do caso H2.
 | O `history` do `Consent` é `LAZY`, e o `open-in-view` é `false` | Fora de uma transação, a entidade está desconectada do banco: uma transição lança `LazyInitializationException` ao acrescentar a linha do histórico, e o novo status não seria gravado | Toda transição acontece dentro de uma transação: método `@Transactional` no service, que carrega o `Consent` com `findById` ali dentro. Vale também para a leitura, porque o `expireIfNeeded` pode mudar o status |
 | Usuária com o login igual ao id de um client (`finance-hub`) | O token dela teria `sub` igual ao `aud` e passaria pela regra de 2.3 | Não acontece na Fase 1: não há cadastro, e a única usuária criada é a `ana`. Se houver cadastro, recusar logins iguais ao id de um client |
 | Expiração calculada na leitura | Consentimentos que ninguém lê ficam com o status antigo no banco | Aceitável: o estado lido é sempre o certo. Relatórios futuros precisam aplicar a mesma regra |
-| Sem `BANCO_ORION_CLIENT_SECRET` no `.env`, o `auth-server` sobe do mesmo jeito (**confirmado no PR 10**) | O segredo do client vira o próprio texto `${BANCO_ORION_CLIENT_SECRET}`, que está no repositório. Vale também para o `FINANCE_HUB_CLIENT_SECRET` | Fase 1: definir as variáveis do `.env.example`. Antes do deploy (Fase 4): impedir a subida sem os segredos |
+| Sem `BANCO_ORION_CLIENT_SECRET` no `.env`, o `auth-server` e o `banco-orion` sobem do mesmo jeito (**confirmado nos PRs 10 e 11**) | O segredo do client vira o próprio texto `${BANCO_ORION_CLIENT_SECRET}`, que está no repositório. Vale também para o `FINANCE_HUB_CLIENT_SECRET` | Fase 1: definir as variáveis do `.env.example`. Antes do deploy (Fase 4): impedir a subida sem os segredos |
 | O refresh token não tem `consent_id` | Depois da revogação, a introspecção dele continua `active: true`, e ele ainda gera access tokens, que já nascem inativos para o banco | Aceitável na Fase 1: nenhum dado sai. Evolução: recusar o refresh quando o consentimento não vale |
 | A mudança de `jwt()` para `opaqueToken()` mexe em todos os testes do controller do banco | PR 11 maior | O PR 11 é só isso |
-| `B5`: o que exatamente o banco responde quando a introspecção falha (`401` ou `500`) | Mensagem confusa para a receptora | Medir no PR 11; se for `500`, tratar e responder `503` em `ProblemDetail` |
+| `B5`: sem tratamento, o banco responde `401` quando a introspecção falha (**medido no PR 11**) | A falha é um `500`, mas o despacho para `/error` também exige token e a troca por `401`: a receptora acharia que o token é inválido | Resolvido no PR 11: o `IntrospectionFailureHandler` responde `503` em `ProblemDetail`. O `IntrospectionSecurityTest` falha se isso mudar |
 
 ### Pontos em aberto (decisões para depois)
 

@@ -5,7 +5,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 
 @Import(TestcontainersConfiguration.class)
-@SpringBootTest
+// Um valor de teste: o segredo não pode vir do .env de quem roda.
+@SpringBootTest(properties = "BANCO_ORION_CLIENT_SECRET=orionsecret")
 class BancoOrionApplicationTests {
 
 	@Test

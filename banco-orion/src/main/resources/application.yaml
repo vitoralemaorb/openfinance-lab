@@ -21,10 +21,12 @@ spring:
       ddl-auto: validate
     open-in-view: false
 
-  # O banco-orion confia nos tokens emitidos pelo auth-server.
-  # Ele lê as chaves públicas em /oauth2/jwks e confere cada token sozinho.
+  # A cada chamada, o banco-orion pergunta ao auth-server se o token ainda vale (introspecção).
+  # É assim que a revogação do consentimento tem efeito na hora.
   security:
     oauth2:
       resourceserver:
-        jwt:
-          issuer-uri: http://localhost:9000
+        opaquetoken:
+          introspection-uri: http://localhost:9000/oauth2/introspect
+          client-id: banco-orion
+          client-secret: ${BANCO_ORION_CLIENT_SECRET}
